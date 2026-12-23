@@ -58,7 +58,7 @@ start() {
 check() {
     local port=$1 base="https://$host:$1" code
     local -a c=(curl --noproxy '*' --max-time 8 --resolve "$host:$port:127.0.0.1" -sS)
-    "${c[@]}" --retry 4 --retry-connrefused -f "$base/Marti/api/tls/config" | grep -q certificateConfig || return 1
+    "${c[@]}" --retry 5 --retry-all-errors --retry-delay 1 -f "$base/Marti/api/tls/config" | grep -q certificateConfig || return 1
     code=$("${c[@]}" -o /dev/null -w '%{http_code}' -X POST "$base/Marti/api/tls/signClient/v2") || return 1
     [[ $code == 401 ]] || { echo "Signing returned $code instead of 401"; return 1; }
     [[ $("${c[@]}" -o /dev/null -w '%{http_code}' "$base/api/me") == 404 ]]
