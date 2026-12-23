@@ -6,6 +6,7 @@ Run from the repository root on Ubuntu as root, substituting your hostname.
 
 ```sh
 apt-get update && apt-get install -y qrencode
+bash docker/qr/streaming-cert.sh tak.example.org
 bash docker/qr/enable.sh tak.example.org
 ```
 
@@ -49,3 +50,16 @@ test -n "$web" && rm -f "$web/itak.png"
 ```
 
 This leaves the dashboard, issued certificates and existing streaming service intact.
+
+## Streaming certificate maintenance
+
+Run the streaming script after the shared OTS volume has been initialised, including after a fresh deployment. Keep that volume across upgrades. The script signs a one-year server certificate with the existing OTS CA and reuses the server key. The certificate covers both the supplied DNS name and opentakserver. The script restarts only skitak-eud-handler when replacing the PEM and checks the live certificate on port 8089. A probe without client credentials can produce a local handshake warning. Confirm a phone also stays connected.
+
+Rerun the streaming command monthly to renew within 30 days of expiry. Scheduling is manual. The HTTPS certificate used for enrolment renews separately.
+
+If a replacement fails the live check, inspect the listener logs. To roll back, substitute the printed relative backup path in the command below and restart the handler.
+
+```sh
+docker exec -w /data/opentakserver/ca skitak-ots cp -p certs/opentakserver/renew.XXXXXX/previous.pem certs/opentakserver/opentakserver.pem
+docker restart skitak-eud-handler
+```
