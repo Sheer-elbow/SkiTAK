@@ -1,9 +1,10 @@
+import { SkierAccess } from './SkierAccess'
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { clientsApi, ClientRecord, SessionSummary } from '@/api/clients'
 import { ACTIVITY_LABELS } from '@/types'
-import { formatDistanceToNow, format, isPast } from 'date-fns'
-import clsx from 'clsx'
+import { formatDistanceToNow, format } from 'date-fns'
+
 
 interface Props {
   client: ClientRecord
@@ -12,32 +13,15 @@ interface Props {
 }
 
 export function ClientDetail({ client, onClose, onDeleted }: Props) {
-  const qc = useQueryClient()
+
   const { data } = useQuery({
     queryKey: ['client', client.id],
     queryFn: () => clientsApi.get(client.id),
     initialData: client,
   })
 
-  const [enrollResult, setEnrollResult] = useState<{ join_url: string; callsign: string } | null>(null)
-  const [enrolling, setEnrolling] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [editing, setEditing] = useState(false)
-
-  const certExpired = data.cert_expires_at ? isPast(new Date(data.cert_expires_at)) : true
-  const needsEnrollment = !data.has_enrolled || certExpired
-
-  async function handleEnroll() {
-    setEnrolling(true)
-    try {
-      const result = await clientsApi.enroll(data.id, {})
-      setEnrollResult(result)
-      await navigator.clipboard.writeText(result.join_url).catch(() => {})
-      qc.invalidateQueries({ queryKey: ['clients'] })
-    } finally {
-      setEnrolling(false)
-    }
-  }
 
   async function handleDelete() {
     if (!confirm(`Remove ${data.display_name} from your client list? Their session history will also be removed.`)) return
@@ -91,54 +75,8 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
             )}
           </Section>
 
-          {/* Enrollment */}
-          <Section title="Enrollment">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className={clsx('text-sm font-medium',
-                  data.has_enrolled && !certExpired ? 'text-accent-green' : 'text-accent-amber'
-                )}>
-                  {!data.has_enrolled
-                    ? 'Not yet enrolled'
-                    : certExpired
-                    ? 'Certificate expired'
-                    : 'Enrolled'}
-                </p>
-                {data.cert_expires_at && !certExpired && (
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Cert expires {format(new Date(data.cert_expires_at), 'd MMM yyyy')}
-                  </p>
-                )}
-              </div>
-              <button
-                onClick={handleEnroll}
-                disabled={enrolling}
-                className="text-xs bg-accent hover:bg-blue-500 disabled:opacity-40 rounded-lg px-3 py-1.5 font-medium transition-colors"
-              >
-                {enrolling ? 'Generating…' : needsEnrollment ? 'Send Invite' : 'Resend Invite'}
-              </button>
-            </div>
-
-            {enrollResult && (
-              <div className="bg-accent/10 border border-accent/30 rounded-lg px-3 py-3 space-y-2">
-                <p className="text-xs text-accent font-medium">Link copied to clipboard</p>
-                <p className="text-xs text-gray-300 break-all font-mono">{enrollResult.join_url}</p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => navigator.clipboard.writeText(enrollResult.join_url)}
-                    className="text-xs text-accent hover:text-blue-300"
-                  >
-                    Copy again
-                  </button>
-                  <button
-                    onClick={() => setEnrollResult(null)}
-                    className="text-xs text-gray-500"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            )}
+          <Section title="TAK Aware · Enrolment">
+            <SkierAccess key={data.callsign} client={data} />
           </Section>
 
           {/* Session history */}
