@@ -66,13 +66,13 @@ docker restart skitak-eud-handler
 
 ## Rebuild the iTAK-compatible image
 
-For the QR deployment, explicitly select OTS 1.8.4 when building from the repository root.
+The default build uses OTS 1.8.4 and includes the iTAK sign-in fix. Build from the repository root.
 
 ```sh
-docker build --build-arg OTS_VERSION=1.8.4 -f docker/opentakserver/Dockerfile -t skitak-ots:itak-1.8.4 .
+docker build -f docker/opentakserver/Dockerfile -t skitak-ots:itak-1.8.4 .
 ```
 
-The default build still uses 1.7.11. Configure the deployment to use the tested 1.8.4 image before recreating containers. A restart preserves a container patch, but replacing a container from an unpatched image loses it. Keep the previous image and back up the database and OTS data volume before rollout. Roll back to the previous compatible image if checks fail.
+Configure the deployment to use the tested 1.8.4 image before recreating containers. A restart preserves a container patch, but replacing a container from an unpatched image loses it. Keep the previous image and back up the database and OTS data volume before rollout. Roll back to the previous compatible image if checks fail.
 
 The build checks both upstream source hashes and runs isolated tests with a temporary CA. The enrolment decoder trims outer ASCII spaces on usernames. A certificate request must contain one common name matching that account exactly or with one extra leading ASCII space. The latter uses a restricted client name and the authenticated spelling for the certificate, device and files. Use distinct account names without surrounding spaces. Keep passwords, client certificates, keys and production data out of Git.
 
