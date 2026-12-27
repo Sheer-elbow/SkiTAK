@@ -1,0 +1,13 @@
+# Public server overrides: serve HTTPS with the Let's Encrypt certificate for
+# SERVER_HOSTNAME. Use with `make public`, after the certificate exists.
+# Full steps: docs/new-server.md
+
+services:
+  nginx:
+    environment:
+      TLS_CERT: /etc/letsencrypt/live/${SERVER_HOSTNAME}/fullchain.pem
+      TLS_KEY: /etc/letsencrypt/live/${SERVER_HOSTNAME}/privkey.pem
+    volumes:
+      # live/ holds symlinks into archive/, so both are needed
+      - /etc/letsencrypt/live/${SERVER_HOSTNAME}:/etc/letsencrypt/live/${SERVER_HOSTNAME}:ro
+      - /etc/letsencrypt/archive/${SERVER_HOSTNAME}:/etc/letsencrypt/archive/${SERVER_HOSTNAME}:ro

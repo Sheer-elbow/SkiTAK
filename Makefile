@@ -1,7 +1,8 @@
-.PHONY: help up down dev pi logs ps clean setup
+.PHONY: help up public down dev pi logs ps clean setup
 
 COMPOSE        = docker compose -f docker/docker-compose.yml
 COMPOSE_DEV    = $(COMPOSE) -f docker/docker-compose.dev.yml
+COMPOSE_PUBLIC = $(COMPOSE) -f docker/docker-compose.public.yml
 COMPOSE_PI     = $(COMPOSE) -f docker/docker-compose.pi.yml
 
 help:           ## Show this help
@@ -25,6 +26,9 @@ setup:          ## First-time setup: copy .env and check dependencies
 
 up:             ## Start the full stack (production mode)
 	$(COMPOSE) --env-file docker/.env up -d
+
+public:         ## Start the full stack with a Let's Encrypt certificate (see docs/new-server.md)
+	$(COMPOSE_PUBLIC) --env-file docker/.env up -d
 
 dev:            ## Start the stack with dev overrides (extra ports, hot reload)
 	$(COMPOSE_DEV) --env-file docker/.env up
