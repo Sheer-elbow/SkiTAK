@@ -2,32 +2,13 @@ import { useEffect, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { ReplayTrackPoint } from '@/api'
+import { buildStyle } from '@/components/map/mapLayers'
 
 export interface ReplayTrack {
   uid: string
   callsign: string
   color: string
   points: Array<ReplayTrackPoint & { t: number }>  // t = epoch ms
-}
-
-// OpenTopo for replay — always available (no API key), and replay is
-// usually reviewed after the fact on good connectivity.
-const REPLAY_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    topo: {
-      type: 'raster',
-      tiles: [
-        'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
-        'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
-        'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
-      ],
-      tileSize: 256,
-      attribution: '© OpenTopoMap contributors',
-      maxzoom: 17,
-    },
-  },
-  layers: [{ id: 'topo', type: 'raster', source: 'topo' }],
 }
 
 export function ReplayMap({
@@ -47,7 +28,7 @@ export function ReplayMap({
     if (!container.current || map.current) return
     map.current = new maplibregl.Map({
       container: container.current,
-      style: REPLAY_STYLE,
+      style: buildStyle(),
       center: [0, 51.5],
       zoom: 12,
     })
