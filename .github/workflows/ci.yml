@@ -115,7 +115,7 @@ jobs:
             xcodebuild test -project ios/SkiTAK.xcodeproj -scheme SkiTAK \
             -destination "id=$device" CODE_SIGN_IDENTITY=- | tee test.log \
             | grep -E "^Test (Case|Suite)|error:|failed|\*\*"
-          if grep -q "skipped" test.log; then echo "Connection tests were skipped"; exit 1; fi
+          if grep -qE "^Test Case .* skipped \(" test.log; then echo "Connection tests were skipped"; exit 1; fi
       - name: What the server received
         if: always()
         run: cat received.xml

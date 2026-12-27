@@ -71,6 +71,7 @@ final class CoTBuilderTests: XCTestCase {
         XCTAssertEqual(xml["event"]?["uid"], CoTBuilder.deviceUID)
         XCTAssertEqual(xml["point"]?["lat"], "45.4483000")
         XCTAssertEqual(xml["point"]?["lon"], "6.9806000")
+        XCTAssertEqual(xml["point"]?["hae"], "1850.0")
         XCTAssertEqual(xml["contact"]?["callsign"], "Gaz & <Co>")
         XCTAssertEqual(xml["__group"]?["name"], "Cyan")
         XCTAssertEqual(xml["track"], ["speed": "12.50", "course": "270.0"])
