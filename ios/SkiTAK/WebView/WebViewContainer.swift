@@ -50,16 +50,6 @@ struct WebViewContainer: UIViewRepresentable {
         }
     }
 
-    // MARK: - Push incoming CoT XML into the web app
-
-    func postCoTEvent(_ xml: String, to webView: WKWebView) {
-        let escaped = xml
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "`", with: "\\`")
-        let js = "window.dispatchEvent(new CustomEvent('skitak:cot', { detail: `\(escaped)` }))"
-        DispatchQueue.main.async { webView.evaluateJavaScript(js, completionHandler: nil) }
-    }
-
     // MARK: - Coordinator
 
     class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {

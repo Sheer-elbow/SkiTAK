@@ -3,12 +3,14 @@
 
 When a client taps the invite link:
   - If the SkiTAK native app is installed, the deep link opens it directly
-    (handled by the iOS URL scheme / associated domain before this page loads)
+    (this page tries the skitak:// link as soon as it loads)
   - If not installed, Safari shows this page with two clear options:
-      1. Download SkiTAK app (App Store)
+      1. Open the SkiTAK app
       2. Download enrollment package for iTAK/ATAK
 """
-from flask import Blueprint, abort, render_template_string
+from urllib.parse import urlencode
+
+from flask import Blueprint, abort, render_template_string, request
 
 from .common import valid_token
 
@@ -48,7 +50,7 @@ _PAGE = """<!doctype html>
       // Attempt silent deep link — if app is installed it opens; if not, nothing happens
       var frame = document.createElement('iframe');
       frame.style.display = 'none';
-      frame.src = 'skitak://join/{{ token }}';
+      frame.src = {{ app_link|tojson }};
       document.body.appendChild(frame);
       setTimeout(function() { document.body.removeChild(frame); }, 1500);
     });
@@ -61,7 +63,7 @@ _PAGE = """<!doctype html>
     <p class="sub">You've been invited to a session.<br/>Choose how to connect:</p>
 
     <!-- Option 1: Native SkiTAK app (best experience) -->
-    <a href="skitak://join/{{ token }}" class="btn btn-primary">
+    <a href="{{ app_link }}" class="btn btn-primary">
       Open in SkiTAK App
     </a>
 
@@ -74,10 +76,6 @@ _PAGE = """<!doctype html>
     </a>
 
     <p class="note">
-      No SkiTAK app yet?
-      <a class="note-link" href="https://apps.apple.com/app/skitak" target="_blank">
-        Download from the App Store
-      </a><br/>
       Using Android? Download the package above and import it in ATAK.
     </p>
   </div>
@@ -90,4 +88,6 @@ def join_page(token: str):
     # Tokens are URL-safe base64 — anything else never reaches the template
     if not valid_token(token):
         abort(404)
-    return render_template_string(_PAGE, token=token)
+    # The app needs the server's name too: a new phone hasn't seen it before
+    app_link = f"skitak://join/{token}?{urlencode({'server': request.host})}"
+    return render_template_string(_PAGE, token=token, app_link=app_link)

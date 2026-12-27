@@ -5,15 +5,15 @@
 
     <!-- ── Bundle identity ──────────────────────────────────────────── -->
     <key>CFBundleIdentifier</key>
-    <string>io.skitak.app</string>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleName</key>
     <string>SkiTAK</string>
     <key>CFBundleDisplayName</key>
     <string>SkiTAK</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>$(MARKETING_VERSION)</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundlePackageType</key>
@@ -35,29 +35,20 @@
         </dict>
     </array>
 
-    <!-- Associated domains for https://server/join/<token> deep links -->
-    <!-- Add entitlement: associated-domains: applinks:yourdomain.com -->
-
     <!-- ── Background modes ─────────────────────────────────────────── -->
-    <!-- location: keep GPS running when screen is locked (the core feature) -->
-    <!-- fetch: periodic background refresh                                  -->
-    <!-- remote-notification: receive emergency push notifications           -->
-    <!-- voip: keep network connection alive for CoT stream                  -->
+    <!-- location: keep sharing when the screen is locked (the core feature) -->
     <key>UIBackgroundModes</key>
     <array>
         <string>location</string>
-        <string>fetch</string>
-        <string>remote-notification</string>
-        <string>voip</string>
     </array>
 
     <!-- ── Location permission descriptions ────────────────────────── -->
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>SkiTAK uses your location to show your position on your guide's map.</string>
+    <string>SkiTAK uses your location to show your position to your guide and group.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>SkiTAK needs "Always" location access so your guide can see where you are even when your screen is locked.</string>
+    <string>SkiTAK shares your position with your group, including while your screen is locked.</string>
     <key>NSLocationAlwaysUsageDescription</key>
-    <string>SkiTAK needs "Always" location access so your guide can see where you are even when your screen is locked.</string>
+    <string>SkiTAK shares your position with your group, including while your screen is locked.</string>
 
     <!-- ── Microphone (Phase 2 PTT) ─────────────────────────────────── -->
     <key>NSMicrophoneUsageDescription</key>

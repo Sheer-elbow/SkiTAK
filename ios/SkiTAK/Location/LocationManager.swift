@@ -3,69 +3,76 @@ import Combine
 
 /// Wraps CLLocationManager and publishes location updates.
 /// Background location is the reason this app exists as a native wrapper —
-/// a PWA/WKWebView stops updating GPS when the screen locks; this does not.
+/// a web page stops updating GPS when the screen locks; this does not.
 final class LocationManager: NSObject, ObservableObject {
 
-    @Published var location: CLLocation?
-    @Published var authorizationStatus: CLAuthorizationStatus = .notDetermined
-    @Published var isTracking = false
+    @Published private(set) var location: CLLocation?
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var isPrecise = true
 
     private let manager = CLLocationManager()
+    private var wantsTracking = false
+    private var sendPolicy = SendPolicy()
 
-    // Callback fired on each location update — used by CoTClient to send a CoT event
-    var onLocation: ((CLLocation) -> Void)?
+    /// Every usable fix, for an SOS that is waiting for one
+    var onFix: ((CLLocation) -> Void)?
+    /// Fixes worth sending to the group (see `SendPolicy`)
+    var onPositionToSend: ((CLLocation) -> Void)?
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 5          // update every 5 metres minimum
+        // No distance filter: someone standing still must keep reporting.
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
-        // allowsBackgroundLocationUpdates is set once authorization lands
-        // (see locationManagerDidChangeAuthorization) — setting it without
-        // Always authorization raises an exception.
-    }
-
-    func requestPermission() {
-        manager.requestAlwaysAuthorization()
     }
 
     func startTracking() {
-        guard authorizationStatus == .authorizedAlways ||
-              authorizationStatus == .authorizedWhenInUse else {
-            requestPermission()
-            return
+        wantsTracking = true
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestAlwaysAuthorization()
+        } else {
+            startIfAllowed()
         }
-        manager.startUpdatingLocation()
-        isTracking = true
     }
 
     func stopTracking() {
+        wantsTracking = false
         manager.stopUpdatingLocation()
-        isTracking = false
+    }
+
+    private func startIfAllowed() {
+        guard wantsTracking else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            // Tracking started on screen carries on with the screen locked
+            // under either permission, given the location background mode.
+            manager.allowsBackgroundLocationUpdates = true
+            manager.startUpdatingLocation()
+        default:
+            break
+        }
     }
 }
 
 extension LocationManager: CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let loc = locations.last, loc.horizontalAccuracy >= 0 else { return }
-        // Always keep the latest fix (an SOS in a gorge needs the bad fix
-        // rather than none); only suppress *sending* very poor fixes.
-        location = loc
-        guard loc.horizontalAccuracy < 100 else { return }
-        onLocation?(loc)
+        for fix in locations where fix.horizontalAccuracy >= 0 {
+            location = fix
+            onFix?(fix)
+            if sendPolicy.shouldSend(fix) {
+                onPositionToSend?(fix)
+            }
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorizationStatus = manager.authorizationStatus
-        if authorizationStatus == .authorizedAlways {
-            // Safe to enable now: Always authorization + location background
-            // mode (Info.plist) are both in place.
-            manager.allowsBackgroundLocationUpdates = true
-            startTracking()
-        }
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
+        startIfAllowed()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
