@@ -29,5 +29,8 @@ make up                     # start the stack
 make smoke                  # verify API + plugin health
 ```
 
+For a public server with trusted HTTPS and iTAK sign-in, follow
+[docs/new-server.md](docs/new-server.md).
+
 See [docs/deployment.md](docs/deployment.md) for details, deployment targets
 (cloud VPS, Raspberry Pi, off-grid), and known limitations.

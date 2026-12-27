@@ -54,8 +54,8 @@ for HTTPS. Log in at `https://your-server/` as `administrator` with the
 password you set in `SKITAK_ADMIN_PASSWORD`.
 
 > The bundled TLS setup uses the OTS CA (self-signed chain). Browsers will
-> warn until you either install the CA cert or supply Let's Encrypt
-> certificates in `docker/nginx/skitak.conf`.
+> warn until you install the CA cert or switch to Let's Encrypt.
+> For a public server, follow [new-server.md](new-server.md) instead.
 
 ## Connecting Your First Device
 

@@ -64,6 +64,7 @@ jobs:
           docker compose -f docker/docker-compose.yml config -q
           docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml config -q
           docker compose -f docker/docker-compose.yml -f docker/docker-compose.pi.yml config -q
+          docker compose -f docker/docker-compose.yml -f docker/docker-compose.public.yml config -q
       - name: Build server image (runs the iTAK sign-in tests)
         run: docker build -f docker/opentakserver/Dockerfile .
 

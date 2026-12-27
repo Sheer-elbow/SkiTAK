@@ -134,6 +134,7 @@ services:
       - ./nginx/entrypoint.sh:/entrypoint.sh:ro
       - ./nginx/options-ssl.conf:/etc/nginx/options-ssl.conf:ro
       - ots_data:/etc/skitak/ots:ro                # OTS CA + server cert
+      - /var/www/skitak-acme:/var/www/acme:ro      # Let's Encrypt renewal checks
       - ../dashboard/dist:/var/www/dashboard:ro    # built React app (make build-dashboard)
     # Renders the config template (injects the OS Maps key) then starts nginx
     entrypoint: ["/bin/sh", "/entrypoint.sh"]

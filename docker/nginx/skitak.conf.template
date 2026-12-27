@@ -2,11 +2,12 @@
 limit_req_zone $binary_remote_addr zone=skitak_enroll:10m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=skitak_login:10m  rate=10r/m;
 
-# HTTP — redirect everything to HTTPS
+# HTTP — certificate renewal checks, then redirect everything to HTTPS
 server {
     listen 80;
     server_name _;
-    return 301 https://$host$request_uri;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/acme; }
+    location / { return 301 https://$host$request_uri; }
 }
 
 # HTTPS — web dashboard + API
@@ -14,10 +15,10 @@ server {
     listen 443 ssl;
     server_name _;
 
-    # Certificate issued by the OTS CA on first boot (self-signed chain).
-    # Replace with Let's Encrypt certs for public production deployments.
-    ssl_certificate     /etc/skitak/ots/ca/certs/opentakserver/opentakserver.pem;
-    ssl_certificate_key /etc/skitak/ots/ca/certs/opentakserver/opentakserver.nopass.key;
+    # Defaults to the certificate the OTS CA issues on first boot (self-signed
+    # chain). docker-compose.public.yml switches these to Let's Encrypt.
+    ssl_certificate     ${TLS_CERT};
+    ssl_certificate_key ${TLS_KEY};
     include             /etc/nginx/options-ssl.conf;
 
     # Required for proxy_pass with dynamic hostnames (OS tiles)
