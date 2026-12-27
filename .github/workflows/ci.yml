@@ -100,8 +100,11 @@ jobs:
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
       - name: Tests, including joining and sending to a stand-in server
         run: |
-          python3 ios/test-server.py "$RUNNER_TEMP/server" > received.xml &
+          # OpenSSL 3 makes the certificate file, as on the real server
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" \
+            python3 ios/test-server.py "$RUNNER_TEMP/server" > received.xml &
           for _ in $(seq 30); do [ -f "$RUNNER_TEMP/server/payload.json" ] && break; sleep 1; done
+          [ -f "$RUNNER_TEMP/server/payload.json" ] || { echo "The test server didn't start"; exit 1; }
           device=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           runtimes = json.load(sys.stdin)['devices']

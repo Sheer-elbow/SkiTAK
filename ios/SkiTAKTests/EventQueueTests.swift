@@ -26,7 +26,7 @@ final class EventQueueTests: XCTestCase {
         let queue = EventQueue(directory: directory)
         queue.enqueue(xml: "1")
         queue.enqueue(xml: "2")
-        queue.enqueue(xml: "SOS", isEmergency: true)
+        queue.enqueue(xml: "SOS", kind: .sos)
         queue.enqueue(xml: "3")
         XCTAssertEqual(drain(queue), ["SOS", "1", "2", "3"])
     }
@@ -41,15 +41,25 @@ final class EventQueueTests: XCTestCase {
 
     func testCapDropsOldestPositionsButNeverSOS() {
         let queue = EventQueue(maxPositionEvents: 2, directory: directory)
-        queue.enqueue(xml: "SOS", isEmergency: true)
+        queue.enqueue(xml: "SOS", kind: .sos)
         for n in 1...4 { queue.enqueue(xml: "\(n)") }
         XCTAssertEqual(drain(queue), ["SOS", "3", "4"])
     }
 
     func testSurvivesRestart() {
-        EventQueue(directory: directory).enqueue(xml: "SOS", isEmergency: true)
+        EventQueue(directory: directory).enqueue(xml: "SOS", kind: .sos)
         let reopened = EventQueue(directory: directory)
-        XCTAssertTrue(reopened.hasEmergency)
+        XCTAssertTrue(reopened.hasSOS)
         XCTAssertEqual(drain(reopened), ["SOS"])
+    }
+
+    func testCancellingWithdrawsAnUnsentSOS() {
+        let queue = EventQueue(directory: directory)
+        queue.enqueue(xml: "1")
+        queue.enqueue(xml: "SOS", kind: .sos)
+        queue.enqueue(xml: "cancel", kind: .sosCancel)
+        XCTAssertFalse(queue.hasSOS)
+        XCTAssertTrue(queue.hasUrgent)
+        XCTAssertEqual(drain(queue), ["cancel", "1"])
     }
 }

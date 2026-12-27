@@ -6,7 +6,7 @@ import Foundation
 /// sharing carries on while the phone is locked.
 final class AppModel: ObservableObject {
 
-    enum SOSState: Equatable {
+    enum SOSState: Codable, Equatable {
         case idle
         case waitingForFix
         case waitingForSignal
@@ -17,8 +17,12 @@ final class AppModel: ObservableObject {
     let cot: CoTClient
 
     @Published private(set) var isSharing: Bool
-    @Published private(set) var sos: SOSState = .idle
+    /// Saved, so that an SOS can still be seen and cancelled after a restart
+    @Published private(set) var sos: SOSState = .idle {
+        didSet { defaults.set(try? JSONEncoder().encode(sos), forKey: Self.sosKey) }
+    }
 
+    private static let sosKey = "skitak.sos"
     private let defaults: UserDefaults
     private var subscriptions = Set<AnyCancellable>()
 
@@ -31,7 +35,15 @@ final class AppModel: ObservableObject {
         self.cot = cot
         self.defaults = defaults
         isSharing = defaults.object(forKey: "skitak.sharing") as? Bool ?? true
-        if cot.isEmergencyQueued { sos = .waitingForSignal }
+        let saved = defaults.data(forKey: Self.sosKey)
+            .flatMap { try? JSONDecoder().decode(SOSState.self, from: $0) } ?? .idle
+        if cot.isSOSQueued {
+            sos = .waitingForSignal
+        } else if saved == .waitingForSignal {
+            sos = .sent(Date())  // it went just before the app closed
+        } else {
+            sos = saved
+        }
 
         location.onPositionToSend = { [weak self] fix in
             guard let self, self.isSharing else { return }
@@ -41,7 +53,21 @@ final class AppModel: ObservableObject {
             guard let self, self.sos == .waitingForFix else { return }
             self.sendSOS(at: fix)
         }
-        cot.$isEmergencyQueued
+        // Joining a server empties the queue. An SOS that hadn't gone still
+        // has to, so send it to the new group with the next fix.
+        cot.$configuration
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                switch self.sos {
+                case .waitingForSignal: self.sos = .waitingForFix
+                case .sent: self.sos = .idle
+                case .idle, .waitingForFix: break
+                }
+            }
+            .store(in: &subscriptions)
+        cot.$isSOSQueued
             .removeDuplicates()
             .sink { [weak self] queued in
                 guard let self, !queued, self.sos == .waitingForSignal else { return }
@@ -52,6 +78,12 @@ final class AppModel: ObservableObject {
                 )
             }
             .store(in: &subscriptions)
+        cot.$isUrgentQueued
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.stopIfPaused() }
+            .store(in: &subscriptions)
     }
 
     var isEnrolled: Bool {
@@ -60,9 +92,9 @@ final class AppModel: ObservableObject {
 
     /// Called at launch, after joining, and whenever the app comes to the front.
     func resume() {
-        guard isEnrolled, isSharing || sos != .idle else { return }
-        location.startTracking()
-        cot.connect()
+        guard isEnrolled else { return }
+        if isSharing || sos == .waitingForFix { location.startTracking() }
+        if isSharing || cot.isUrgentQueued { cot.connect() }
     }
 
     func setSharing(_ on: Bool) {
@@ -71,9 +103,15 @@ final class AppModel: ObservableObject {
         if on {
             resume()
         } else {
-            location.stopTracking()
-            cot.disconnect()
+            stopIfPaused()
         }
+    }
+
+    /// While paused, only an SOS or its cancelling keeps anything running
+    private func stopIfPaused() {
+        guard !isSharing, sos != .waitingForFix else { return }
+        location.stopTracking()
+        if !cot.isUrgentQueued { cot.disconnect() }
     }
 
     // MARK: - SOS
@@ -93,9 +131,12 @@ final class AppModel: ObservableObject {
     }
 
     func cancelSOS() {
-        if sos != .waitingForFix, let fix = location.location {
-            cot.cancelEmergency(location: fix)
-        }
+        let mayHaveGone = sos != .waitingForFix
         sos = .idle
+        if mayHaveGone {
+            cot.cancelEmergency(location: location.location)
+        } else {
+            stopIfPaused()
+        }
     }
 }

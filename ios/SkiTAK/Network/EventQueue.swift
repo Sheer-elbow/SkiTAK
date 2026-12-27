@@ -5,7 +5,7 @@ import Foundation
 /// Every event goes through here, and leaves only once it has been handed to
 /// a live connection, so nothing is lost if the signal or the app goes away.
 ///
-///   - SOS events go first and are never dropped.
+///   - An SOS, or the cancelling of one, goes first and is never dropped.
 ///   - Positions go oldest first and are capped at `maxPositionEvents`;
 ///     beyond that the oldest are dropped.
 ///   - The queue is saved to disk, so it survives a force-quit or crash.
@@ -14,7 +14,14 @@ final class EventQueue {
     struct QueuedEvent: Codable, Identifiable {
         let id: UUID
         let xml: String
-        let isEmergency: Bool
+        let kind: Kind
+
+        /// Sent ahead of positions and never dropped to save space
+        var isUrgent: Bool { kind != .position }
+    }
+
+    enum Kind: String, Codable {
+        case position, sos, sosCancel
     }
 
     private let maxPositionEvents: Int
@@ -37,14 +44,17 @@ final class EventQueue {
     }
 
     var count: Int { lock.withLock { events.count } }
-    var hasEmergency: Bool { lock.withLock { events.contains(where: \.isEmergency) } }
+    var hasSOS: Bool { lock.withLock { events.contains { $0.kind == .sos } } }
+    var hasUrgent: Bool { lock.withLock { events.contains(where: \.isUrgent) } }
 
-    func enqueue(xml: String, isEmergency: Bool = false) {
+    func enqueue(xml: String, kind: Kind = .position) {
         lock.withLock {
-            events.append(QueuedEvent(id: UUID(), xml: xml, isEmergency: isEmergency))
-            var excess = events.filter { !$0.isEmergency }.count - maxPositionEvents
+            // An SOS that was cancelled before it went must never go out
+            if kind == .sosCancel { events.removeAll { $0.kind == .sos } }
+            events.append(QueuedEvent(id: UUID(), xml: xml, kind: kind))
+            var excess = events.filter { !$0.isUrgent }.count - maxPositionEvents
             events.removeAll { event in
-                guard excess > 0, !event.isEmergency else { return false }
+                guard excess > 0, !event.isUrgent else { return false }
                 excess -= 1
                 return true
             }
@@ -54,7 +64,7 @@ final class EventQueue {
 
     /// The next event to send. It stays queued until `remove` confirms it went.
     func next() -> QueuedEvent? {
-        lock.withLock { events.first(where: \.isEmergency) ?? events.first }
+        lock.withLock { events.first(where: \.isUrgent) ?? events.first }
     }
 
     func remove(_ id: UUID) {

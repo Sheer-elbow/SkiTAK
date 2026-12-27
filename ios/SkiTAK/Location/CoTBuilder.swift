@@ -50,7 +50,7 @@ enum CoTBuilder {
         event(
             uid: deviceUID, type: "a-f-G-U-C", how: "h-g-i-g-o",
             time: Date(), staleAfter: 5 * 60,
-            point: "<point lat=\"0.0\" lon=\"0.0\" hae=\"\(unknown)\" ce=\"\(unknown)\" le=\"\(unknown)\"/>",
+            point: noPoint,
             detail: identity(callsign: callsign, teamColor: teamColor)
         )
     }
@@ -68,12 +68,12 @@ enum CoTBuilder {
         )
     }
 
-    static func emergencyCancelEvent(location: CLLocation, callsign: String) -> String {
+    static func emergencyCancelEvent(location: CLLocation?, callsign: String) -> String {
         let name = escape(callsign)
         return event(
             uid: "\(deviceUID)-9-1-1", type: "b-a-o-can", how: "h-g",
             time: Date(), staleAfter: 60,
-            point: point(location),
+            point: location.map(point) ?? noPoint,
             detail: "<contact callsign=\"\(name)\"/><emergency cancel=\"true\">\(name)</emergency>"
         )
     }
@@ -90,6 +90,10 @@ enum CoTBuilder {
             + " stale=\"\(iso8601(time.addingTimeInterval(staleAfter)))\">"
             + point + "<detail>\(detail)</detail></event>"
     }
+
+    /// The server ignores positions at 0,0
+    private static let noPoint =
+        "<point lat=\"0.0\" lon=\"0.0\" hae=\"\(unknown)\" ce=\"\(unknown)\" le=\"\(unknown)\"/>"
 
     private static func point(_ location: CLLocation) -> String {
         // CoT heights are above the ellipsoid, not above sea level

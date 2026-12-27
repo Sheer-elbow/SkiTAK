@@ -88,7 +88,7 @@ final class ConnectionTests: XCTestCase {
         wait { self.acknowledged.count == 4 }
         // The server must learn who this is before it sees the SOS
         XCTAssertEqual(acknowledgedTypes, ["a-f-G-U-C", "b-a-o-tbl", "a-f-G-U-C", "a-f-G-U-C"])
-        wait { !self.client.isEmergencyQueued && self.client.queuedEventCount == 0 }
+        wait { !self.client.isSOSQueued && self.client.queuedEventCount == 0 }
     }
 
     func testNothingIsLostWhenTheConnectionDrops() {
@@ -97,6 +97,22 @@ final class ConnectionTests: XCTestCase {
         client.sendEmergency(location: fix())
         wait(30) { self.acknowledged.count == 3 }
         XCTAssertEqual(acknowledgedTypes, ["a-f-G-U-C", "b-a-o-tbl", "a-f-G-U-C"])
+    }
+
+    func testPausingAfterAnSOSStaysPausedUntilItIsCancelled() {
+        let model = AppModel(cot: client, defaults: defaults)
+        client.sendEmergency(location: fix())
+        wait { self.acknowledgedTypes.last == "b-a-o-tbl" && !self.client.isUrgentQueued }
+
+        model.setSharing(false)
+        wait { self.client.connectionState == .disconnected }
+        model.resume()  // as when the app comes back to the front
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        XCTAssertEqual(client.connectionState, .disconnected)
+
+        client.cancelEmergency(location: nil)
+        wait { self.acknowledgedTypes.last == "b-a-o-can" }
+        wait { self.client.connectionState == .disconnected }
     }
 
     func testRefusesAServerWithAStrangersCertificate() {

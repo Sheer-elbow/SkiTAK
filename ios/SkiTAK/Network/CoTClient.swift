@@ -35,7 +35,9 @@ final class CoTClient: ObservableObject {
     @Published private(set) var configuration: ServerConfiguration?
     @Published private(set) var connectionState: ConnectionState = .disconnected
     @Published private(set) var queuedEventCount = 0
-    @Published private(set) var isEmergencyQueued = false
+    @Published private(set) var isSOSQueued = false
+    /// An SOS, or the cancelling of one, is waiting to go
+    @Published private(set) var isUrgentQueued = false
 
     /// Called on the main thread with each CoT event the server sends
     var onIncomingCoT: ((String) -> Void)?
@@ -69,7 +71,8 @@ final class CoTClient: ObservableObject {
         configuration = ServerConfiguration.load(from: defaults)
         target = configuration
         queuedEventCount = events.count
-        isEmergencyQueued = events.hasEmergency
+        isSOSQueued = events.hasSOS
+        isUrgentQueued = events.hasUrgent
     }
 
     // MARK: - Connection lifecycle
@@ -128,16 +131,18 @@ final class CoTClient: ObservableObject {
     /// positions, and triggers an immediate connection attempt.
     func sendEmergency(location: CLLocation) {
         guard let configuration else { return }
-        sendUrgently(CoTBuilder.emergencyEvent(location: location, callsign: configuration.callsign))
+        sendUrgently(CoTBuilder.emergencyEvent(location: location, callsign: configuration.callsign), kind: .sos)
     }
 
-    func cancelEmergency(location: CLLocation) {
+    /// Withdraws an SOS that hasn't gone yet, and tells the server in case it
+    /// has. Needs no position, so it works straight after a restart.
+    func cancelEmergency(location: CLLocation?) {
         guard let configuration else { return }
-        sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign))
+        sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
     }
 
-    private func sendUrgently(_ xml: String) {
-        events.enqueue(xml: xml, isEmergency: true)
+    private func sendUrgently(_ xml: String, kind: EventQueue.Kind) {
+        events.enqueue(xml: xml, kind: kind)
         publishQueue()
         queue.async {
             self.wantsConnection = true
@@ -246,7 +251,7 @@ final class CoTClient: ObservableObject {
     private func sendNext() {
         guard isReady, !isSending, let target, let event = events.next() else { return }
         if !isIdentified {
-            if event.isEmergency {
+            if event.isUrgent {
                 transmit(CoTBuilder.helloWithoutFix(
                     callsign: target.callsign, teamColor: target.teamColor
                 ))
@@ -336,10 +341,12 @@ final class CoTClient: ObservableObject {
 
     private func publishQueue() {
         let count = events.count
-        let emergency = events.hasEmergency
+        let sos = events.hasSOS
+        let urgent = events.hasUrgent
         DispatchQueue.main.async {
             self.queuedEventCount = count
-            self.isEmergencyQueued = emergency
+            self.isSOSQueued = sos
+            self.isUrgentQueued = urgent
         }
     }
 }

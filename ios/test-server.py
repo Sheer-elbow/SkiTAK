@@ -29,7 +29,9 @@ CALLSIGN = "KeenLynx3"
 
 
 def openssl(*args):
-    subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+    return subprocess.run(
+        ["openssl", *map(str, args)], check=True, capture_output=True, text=True
+    ).stdout
 
 
 def create_ca(folder):
@@ -107,7 +109,9 @@ def main():
 
     pem, key = issue(ca, CALLSIGN, "client", 3650)
     p12 = folder / "client.p12"
-    openssl("pkcs12", "-legacy", "-export", "-in", pem, "-inkey", key, "-out", p12,
+    # macOS's own LibreSSL has no -legacy: the older format is all it writes
+    legacy = [] if openssl("version").startswith("LibreSSL") else ["-legacy"]
+    openssl("pkcs12", *legacy, "-export", "-in", pem, "-inkey", key, "-out", p12,
             "-name", CALLSIGN, "-passout", f"pass:{PASSWORD}")
 
     servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca)]
