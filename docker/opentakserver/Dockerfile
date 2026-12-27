@@ -13,9 +13,18 @@ WORKDIR /app
 
 # Pin the OTS version so builds are reproducible — bump deliberately.
 # psycopg (v3) matches OTS's postgresql+psycopg:// SQLAlchemy driver.
+ARG OTS_VERSION=1.7.11
 RUN pip install --no-cache-dir \
-    opentakserver==1.7.11 \
+    "opentakserver==${OTS_VERSION}" \
     "psycopg[binary]"
+
+# The optional QR deployment uses 1.8.4. Reject unknown source revisions.
+COPY docker/qr/itak.py docker/qr/test_itak.py /opt/itak/
+RUN case "$OTS_VERSION" in \
+    1.7.11) ;; \
+    1.8.4) root="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/opentakserver" && \
+           python /opt/itak/itak.py "$root" && python /opt/itak/test_itak.py "$root" ;; \
+    *) exit 1 ;; esac
 
 # SkiTAK plugin — discovered by OTS via the opentakserver.plugin entry point
 COPY server/ /opt/skitak-server/
