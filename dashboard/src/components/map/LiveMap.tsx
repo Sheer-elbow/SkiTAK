@@ -4,49 +4,21 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
 import clsx from 'clsx'
-
-type BaseLayer = 'os-outdoor' | 'topo' | 'satellite'
-
-const BASE_LAYERS: Record<BaseLayer, {
-  label: string
-  tiles: string[]
-  tileSize: number
-  maxzoom: number
-  attribution: string
-}> = {
-  'os-outdoor': {
-    label: 'OS Outdoor',
-    // Proxied through our Nginx — key never reaches the browser
-    tiles: ['/os-tiles/{z}/{x}/{y}.png'],
-    tileSize: 256,
-    maxzoom: 20,
-    attribution: '© Crown copyright and database rights OS',
-  },
-  'topo': {
-    label: 'OpenTopo',
-    tiles: [
-      'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
-      'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
-      'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
-    ],
-    tileSize: 256,
-    maxzoom: 17,
-    attribution: '© OpenTopoMap contributors',
-  },
-  'satellite': {
-    label: 'Satellite',
-    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-    tileSize: 256,
-    maxzoom: 19,
-    attribution: '© Esri, Maxar, Earthstar Geographics',
-  },
-}
+import {
+  BASE_LAYERS,
+  DEFAULT_BASE_LAYER,
+  PISTE_LAYER_ID,
+  baseLayerId,
+  buildStyle,
+  type BaseLayer,
+} from './mapLayers'
 
 export function LiveMap() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<Record<string, maplibregl.Marker>>({})
-  const [activeLayer, setActiveLayer] = useState<BaseLayer>('os-outdoor')
+  const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
+  const [showPistes, setShowPistes] = useState(true)
 
   const clients = useStore((s) => s.clients)
   const pois = useStore((s) => s.pois)
@@ -66,11 +38,9 @@ export function LiveMap() {
   useEffect(() => {
     if (!mapContainer.current || map.current) return
 
-    const layer = BASE_LAYERS['os-outdoor']
-
     map.current = new maplibregl.Map({
       container: mapContainer.current,
-      style: buildStyle('os-outdoor', layer),
+      style: buildStyle(activeLayer, showPistes),
       center: [-2.0, 54.0],   // centre on UK by default
       zoom: 6,
     })
@@ -82,8 +52,8 @@ export function LiveMap() {
     )
     map.current.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
-    // Custom sources are wiped by setStyle (base-layer switch) — re-sync
-    // overlays whenever a style finishes loading.
+    // Sources can only be added once the style has loaded, so sync the
+    // overlays whenever it loads or changes.
     const syncAll = () => {
       syncRoute(map.current!, routeRef.current)
       syncFences(map.current!, fencesRef.current, drawingRef.current)
@@ -116,15 +86,18 @@ export function LiveMap() {
     if (canvas) canvas.style.cursor = drawingFence !== null ? 'crosshair' : ''
   }, [geofences, drawingFence])
 
-  // ── Switch base layer ────────────────────────────────────────────────────
+  // ── Switch base layer / piste overlay ────────────────────────────────────
   useEffect(() => {
-    if (!map.current || !map.current.isStyleLoaded()) return
-    const layer = BASE_LAYERS[activeLayer]
-    map.current.setStyle(buildStyle(activeLayer, layer))
-    // Re-add markers after style reload
-    Object.values(markers.current).forEach((m) => m.remove())
-    markers.current = {}
-  }, [activeLayer])
+    const m = map.current
+    if (!m) return
+    const setVisible = (id: string, visible: boolean) => {
+      if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+    }
+    for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
+      setVisible(baseLayerId(id), id === activeLayer)
+    }
+    setVisible(PISTE_LAYER_ID, showPistes)
+  }, [activeLayer, showPistes])
 
   // ── Update client markers ────────────────────────────────────────────────
   useEffect(() => {
@@ -218,8 +191,8 @@ export function LiveMap() {
         <span className="text-gray-400">/{Object.keys(clients).length} online</span>
       </div>
 
-      {/* Layer switcher */}
-      <div className="absolute bottom-10 left-3 flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+      {/* Layer switcher — sits clear of a two-line attribution */}
+      <div className="absolute bottom-16 left-3 flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
         {(Object.entries(BASE_LAYERS) as [BaseLayer, typeof BASE_LAYERS[BaseLayer]][]).map(([key, { label }]) => (
           <button
             key={key}
@@ -234,28 +207,23 @@ export function LiveMap() {
             {label}
           </button>
         ))}
+        <button
+          onClick={() => setShowPistes((on) => !on)}
+          aria-pressed={showPistes}
+          title="Show ski runs and lifts (zoom in to see them)"
+          className={clsx(
+            'ml-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+            showPistes ? 'bg-accent text-white' : 'text-gray-400 hover:text-white',
+          )}
+        >
+          Pistes
+        </button>
       </div>
     </div>
   )
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
-
-function buildStyle(id: BaseLayer, layer: typeof BASE_LAYERS[BaseLayer]): maplibregl.StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      'base-tiles': {
-        type: 'raster',
-        tiles: layer.tiles,
-        tileSize: layer.tileSize,
-        attribution: layer.attribution,
-        maxzoom: layer.maxzoom,
-      },
-    },
-    layers: [{ id: 'base-layer', type: 'raster', source: 'base-tiles' }],
-  }
-}
 
 function createMarkerElement(callsign: string, color: string, selected: boolean, offline: boolean) {
   const el = document.createElement('div')
