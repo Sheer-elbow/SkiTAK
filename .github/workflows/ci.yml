@@ -23,6 +23,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      rabbitmq:   # test_planned_routes.py publishes to a real broker
+        image: rabbitmq:3.13-management-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,7 +40,7 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: |
-          pip install opentakserver==1.7.11 "psycopg[binary]" pytest ruff
+          pip install opentakserver==1.8.4 "psycopg[binary]" pytest ruff
           pip install ./server
       - name: Lint
         run: ruff check server/
@@ -55,7 +64,7 @@ jobs:
           docker compose -f docker/docker-compose.yml config -q
           docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml config -q
           docker compose -f docker/docker-compose.yml -f docker/docker-compose.pi.yml config -q
-      - name: Build server image
+      - name: Build server image (runs the iTAK sign-in tests)
         run: docker build -f docker/opentakserver/Dockerfile .
 
   dashboard:

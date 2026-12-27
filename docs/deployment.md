@@ -8,7 +8,7 @@
 
 ## Architecture at a glance
 
-The stack runs OpenTAKServer 1.7.x as three processes from one image, the way
+The stack runs OpenTAKServer 1.8.4 as three processes from one image, the way
 upstream's installer does with systemd:
 
 | Service | Role | Exposure |

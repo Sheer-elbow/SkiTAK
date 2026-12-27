@@ -1,5 +1,20 @@
 # Build context is the repository root (see docker-compose.yml) so the
 # skitak plugin package under server/ can be installed into the image.
+
+# ── Wheels ────────────────────────────────────────────────────────────────
+# Some OTS dependencies (e.g. unishox2-py3) ship source only and need a C
+# compiler. Build in the full Python image so the runtime image stays slim.
+FROM python:3.11 AS wheels
+
+# Pin the OTS version so builds are reproducible — bump deliberately.
+# docker/qr/itak.py must support the version chosen here.
+# psycopg (v3) matches OTS's postgresql+psycopg:// SQLAlchemy driver.
+ARG OTS_VERSION=1.8.4
+RUN pip wheel --no-cache-dir --wheel-dir /wheels \
+    "opentakserver==${OTS_VERSION}" \
+    "psycopg[binary]"
+
+# ── Runtime ───────────────────────────────────────────────────────────────
 FROM python:3.11-slim
 
 # openssl: OTS shells out to it for CA/cert generation
@@ -11,11 +26,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Pin the OTS version so builds are reproducible — bump deliberately.
-# psycopg (v3) matches OTS's postgresql+psycopg:// SQLAlchemy driver.
-RUN pip install --no-cache-dir \
-    opentakserver==1.7.11 \
-    "psycopg[binary]"
+COPY --from=wheels /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels \
+        opentakserver "psycopg[binary]" \
+    && rm -rf /wheels
+
+# iTAK sign-in fix. Fails the build if the OTS source isn't the expected 1.8.4.
+COPY docker/qr/itak.py docker/qr/test_itak.py /opt/itak/
+RUN root="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/opentakserver" \
+    && python /opt/itak/itak.py "$root" \
+    && python /opt/itak/test_itak.py "$root"
 
 # SkiTAK plugin — discovered by OTS via the opentakserver.plugin entry point
 COPY server/ /opt/skitak-server/
