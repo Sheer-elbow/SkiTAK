@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>SkiTAK · Phone setup</title>
+<style>
+body{font:17px/1.5 system-ui;background:#102434;color:#f3fafb;margin:0}
+main{margin:6vh auto;max-width:29rem;padding:1.5rem}h1{line-height:1.15}
+small,a{color:#8ce5da}button,select{width:100%;font:inherit;font-weight:600;border:0;border-radius:.65rem;padding:.85rem;margin:.4rem 0;background:#86ecce;color:#102434}select{background:white}
+button:disabled{opacity:.5}strong{overflow-wrap:anywhere}img{display:block;width:70%;margin:1rem auto}#status{color:#ffe0a1}
+</style>
+<main>
+<small>SKITAK &nbsp; / &nbsp; PHONE SETUP</small>
+<h1 id="title">Checking access…</h1>
+<section hidden id="guide">
+<label for="account">Active skier account</label>
+<select id="account"></select>
+<p>Make a private link for one phone. This replaces any previous enrolment code for that account. Existing passwords and certificates stay valid.</p>
+<button id="issue">Create 10-minute link</button>
+<button hidden id="send">Copy private link</button>
+<p>Share only with the named skier. Anyone with the link could enrol a device. The link expires, but an enrolled device can stay connected.</p>
+<a href="/itak.png" target="_blank" rel="noopener">Show the iPhone QR on this screen</a>
+</section>
+<section hidden id="phone">
+<p>Username &nbsp; <strong id="name"></strong></p>
+<p>In iTAK, open Settings → Network → Servers → + → Scan QR. Scan the server QR on your guide’s screen. Enter the username above exactly as shown.</p>
+<button id="copy">Copy code for the password field</button>
+<p>Paste the code into Password and tap Connect. Check for Connected. If your phone asks for another code, ask the guide for a new link.</p>
+<p>On Android, open the link below with ATAK.</p>
+<a id="android">Open in ATAK</a>
+</section>
+<p role="status" id="status"></p>
+</main>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const say = text => { el('status').textContent = text }
+const now = () => Math.floor(Date.now()/1000)
+let timer
+function clearPrivate() {
+  clearTimeout(timer)
+  for (const id of ['copy','send']) {
+    el(id).onclick = null
+    el(id).hidden = true
+  }
+  el('android').removeAttribute('href')
+  el('android').hidden = true
+  el('name').textContent = ''
+  say('Private code cleared. Request a fresh link if needed.')
+}
+window.addEventListener('pagehide', clearPrivate)
+function showCopy(id, value, expires) {
+  const button = el(id)
+  button.hidden = false
+  say('Expires at ' + new Date(expires*1000).toLocaleTimeString() + ' on this device.')
+  timer = setTimeout(clearPrivate, (expires-now())*1000)
+  button.onclick = async () => {
+    if (now() >= expires) return clearPrivate()
+    try {
+      await navigator.clipboard.writeText(value)
+      say(id === 'copy' ? 'Copied. Paste into iTAK now.' : 'Copied. Send privately to this skier.')
+    } catch { say('Clipboard access failed. Open in Safari or Chrome and allow copying.') }
+  }
+}
+function parseInvite(raw) {
+  const uri = new URL(raw)
+  const q = uri.searchParams
+  const token = q.get('token') || ''
+  const user = q.get('username') || ''
+  if (uri.protocol !== 'tak:' || uri.host !== 'com.atakmap.app' || uri.pathname !== '/enroll'
+      || uri.username || uri.password || uri.hash || [...q].length !== 3
+      || q.get('host') !== location.hostname + ':8089'
+      || !/^[a-zA-Z0-9_.-]{2,64}$/.test(user)
+      || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw Error()
+  // Display checks only. OpenTAKServer authenticates the signed token at enrolment.
+  const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
+  if (payload.sub !== user || payload.aud !== 'OpenTAKServer' ||
+      !Number.isSafeInteger(payload.exp) || payload.exp <= now() || payload.exp > now()+660 ||
+      !Number.isSafeInteger(payload.max) || payload.max < 1) throw Error()
+  return {user, token, expires:payload.exp, limit:payload.max}
+}
+async function api(path, body) {
+  const headers = {'Content-Type':'application/json'}
+  const cookie = document.cookie.split('; ').find(c=>c.startsWith('XSRF-TOKEN='))
+  if (cookie && body) headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie.slice(11))
+  const r = await fetch('/api/'+path,{headers, cache:'no-store', redirect:'error',
+    method:body?'POST':'GET', body:body?JSON.stringify(body):undefined})
+  if (r.status === 404 && path.startsWith('atak_qr_string?')) return null
+  if (!r.ok) throw Error()
+  return r.json()
+}
+async function skiers() {
+  return (await api('users/all')).filter(u=>u.active && u.roles.length === 1 &&
+    u.roles[0].name === 'user' && /^[a-zA-Z0-9_.-]{2,64}$/.test(u.username) &&
+    u.username.toLowerCase() !== 'administrator').map(u=>u.username)
+}
+async function guide() {
+  const names = await skiers()
+  el('title').textContent = 'Invite a skier'
+  if (!names.length) return say('No active standard skier accounts available.')
+  const select = el('account')
+  select.add(new Option('Choose a skier',''))
+  for (const name of names) select.add(new Option(name,name))
+  el('guide').hidden = false
+  const issue = el('issue')
+  issue.disabled = true
+  select.onchange = () => { clearPrivate(); say(''); issue.disabled = !select.value }
+  issue.onclick = async () => {
+    const username = select.value
+    clearPrivate()
+    say('Preparing the link…')
+    issue.disabled = select.disabled = true
+    try {
+      if (!(await skiers()).includes(username)) throw Error()
+      const path = 'atak_qr_string?username='+encodeURIComponent(username)
+      const old = await api(path)
+      if (old && (old.sub !== username || old.disabled)) throw Error()
+      // OTS 1.8.4 keeps its usage counter across reissues.
+      const used = old ? old.total_uses : 0
+      if (!Number.isSafeInteger(used) || used < 0) throw Error()
+      const exp = now()+600
+      const result = await api('atak_qr_string',{username,nbf:now()-30,exp,max:used+1})
+      const checked = parseInvite(result.qr_string)
+      const saved = await api(path)
+      if (!result.success || checked.user !== username || checked.expires !== exp ||
+          checked.limit !== used+1 || saved.total_uses !== used || saved.disabled ||
+          saved.qr_string !== result.qr_string) throw Error()
+      showCopy('send',location.origin+location.pathname+'#'+encodeURIComponent(result.qr_string),exp)
+    } catch { say('Could not confirm a fresh code. Check the account and sign in again as administrator.') }
+    finally { issue.disabled = select.disabled = false }
+  }
+}
+async function start() {
+  if (location.protocol !== 'https:') throw Error()
+  if (!location.hash) return guide()
+  const fragment = location.hash.slice(1)
+  history.replaceState(null,'',location.pathname)
+  const raw = decodeURIComponent(fragment)
+  const data = parseInvite(raw)
+  el('title').textContent = 'Connect to SkiTAK'
+  el('name').textContent = data.user
+  el('android').href = raw
+  el('phone').hidden = false
+  showCopy('copy',data.token,data.expires)
+}
+start().catch(()=>{
+  el('title').textContent = 'Setup unavailable'
+  say('Ask your guide for a fresh link. Guides should sign in to the dashboard as administrator first.')
+})
+</script>
+</html>

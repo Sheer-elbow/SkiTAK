@@ -1,3 +1,4 @@
+import { status, useAccounts } from '@/components/clients/SkierAccess'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { clientsApi, ClientRecord } from '@/api/clients'
@@ -102,7 +103,7 @@ export function ClientsPage() {
       {/* ── Detail panel ───────────────────────────────────────────── */}
       {selected && (
         <div className="flex-1 flex flex-col min-w-0">
-          <ClientDetail
+          <ClientDetail key={selected.id}
             client={selected}
             onClose={() => setSelected(null)}
             onDeleted={handleDeleted}
@@ -130,10 +131,8 @@ function ClientRow({
   isSelected: boolean
   onClick: () => void
 }) {
-  const certExpired = client.cert_expires_at
-    ? new Date(client.cert_expires_at) < new Date()
-    : true
-  const needsAttention = !client.has_enrolled || certExpired
+  const accounts = useAccounts()
+  const label = status(client, accounts.isError ? undefined : accounts.data)
 
   return (
     <button
@@ -146,7 +145,7 @@ function ClientRow({
       {/* Avatar */}
       <div className={clsx(
         'w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center text-xs font-bold uppercase mt-0.5',
-        client.has_enrolled && !certExpired ? 'bg-accent' : 'bg-surface-border',
+        label === 'Enrolled' ? 'bg-accent' : 'bg-surface-border',
       )}>
         {client.display_name.slice(0, 2)}
       </div>
@@ -154,11 +153,7 @@ function ClientRow({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span className="font-medium text-sm truncate">{client.display_name}</span>
-          {needsAttention && (
-            <span className="text-[10px] text-accent-amber flex-shrink-0">
-              {!client.has_enrolled ? 'Not enrolled' : 'Cert expired'}
-            </span>
-          )}
+          <span className={clsx('text-[10px] flex-shrink-0', label === 'Enrolled' ? 'text-accent-green' : 'text-accent-amber')}>{label}</span>
         </div>
         <p className="text-xs text-gray-500 font-mono">{client.callsign}</p>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-600">

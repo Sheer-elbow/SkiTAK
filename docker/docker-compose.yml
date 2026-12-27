@@ -140,7 +140,8 @@ services:
 
   # ── mbtileserver (offline map tiles) ─────────────────────────────────────
   mbtileserver:
-    image: consbio/mbtileserver:latest
+    # Published on ghcr.io only; pinned to the image the live server runs
+    image: ghcr.io/consbio/mbtileserver@sha256:7dbf9ed1ccd1ccadf465d7197f47637b4051b219f6ae98d9bb6a560720651cd6
     container_name: skitak-tiles
     restart: unless-stopped
     volumes:

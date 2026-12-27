@@ -12,7 +12,7 @@ blueprints at startup:
 ## Install
 
 ```bash
-pip install opentakserver==1.7.11
+pip install opentakserver==1.8.4
 pip install .
 ```
 
