@@ -81,7 +81,8 @@ final class AppModel: ObservableObject {
         cot.$isUrgentQueued
             .removeDuplicates()
             .dropFirst()
-            .receive(on: DispatchQueue.main)
+            // Leave time for the last event to reach the server
+            .delay(for: .seconds(5), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.stopIfPaused() }
             .store(in: &subscriptions)
     }

@@ -43,7 +43,9 @@ final class ConnectionTests: XCTestCase {
         client.configure(configuration)
     }
 
-    private func wait(_ timeout: TimeInterval = 15, for condition: @escaping () -> Bool) {
+    /// Generous, because a simulator that has just started can take 15 s or
+    /// more over its first connection
+    private func wait(_ timeout: TimeInterval = 60, for condition: @escaping () -> Bool) {
         let done = expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)
         wait(for: [done], timeout: timeout)
     }
@@ -68,7 +70,7 @@ final class ConnectionTests: XCTestCase {
         client.sendPosition(fix())
         wait { self.acknowledged.count == 1 }
         XCTAssertEqual(acknowledgedTypes, ["a-f-G-U-C"])
-        XCTAssertTrue(acknowledged[0].contains("cn=\"KeenLynx3\""))
+        XCTAssertTrue(acknowledged.first?.contains("cn=\"KeenLynx3\"") ?? false)
         wait { self.client.queuedEventCount == 0 }
     }
 
@@ -95,7 +97,7 @@ final class ConnectionTests: XCTestCase {
         usePort(18090)
         client.sendPosition(fix())
         client.sendEmergency(location: fix())
-        wait(30) { self.acknowledged.count == 3 }
+        wait { self.acknowledged.count == 3 }
         XCTAssertEqual(acknowledgedTypes, ["a-f-G-U-C", "b-a-o-tbl", "a-f-G-U-C"])
     }
 
@@ -121,6 +123,7 @@ final class ConnectionTests: XCTestCase {
         client.$connectionState.sink { if $0 == .connected { wasConnected = true } }
             .store(in: &subscriptions)
         client.sendPosition(fix())
+        client.connect()
         wait { if case .failed = self.client.connectionState { return true } else { return false } }
         XCTAssertFalse(wasConnected)
         XCTAssertEqual(client.queuedEventCount, 1)

@@ -98,7 +98,9 @@ enum CoTBuilder {
     private static func point(_ location: CLLocation) -> String {
         // CoT heights are above the ellipsoid, not above sea level
         let hasHeight = location.verticalAccuracy > 0
-        let hae = hasHeight ? format(location.ellipsoidalAltitude, 1) : unknown
+        // (simulated positions only have the latter, and give 0 for the former)
+        let height = location.ellipsoidalAltitude == 0 ? location.altitude : location.ellipsoidalAltitude
+        let hae = hasHeight ? format(height, 1) : unknown
         let le = hasHeight ? format(location.verticalAccuracy, 1) : unknown
         return "<point lat=\"\(format(location.coordinate.latitude, 7))\""
             + " lon=\"\(format(location.coordinate.longitude, 7))\""
