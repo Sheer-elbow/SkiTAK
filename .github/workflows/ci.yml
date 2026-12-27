@@ -58,6 +58,11 @@ jobs:
       - name: Build server image
         run: docker build -f docker/opentakserver/Dockerfile .
 
+  itak:
+    name: iTAK enrolment and image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Build and test iTAK enrolment with OTS 1.8.4
         run: docker build --build-arg OTS_VERSION=1.8.4 -f docker/opentakserver/Dockerfile .
 
