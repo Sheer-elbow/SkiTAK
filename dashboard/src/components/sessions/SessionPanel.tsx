@@ -179,16 +179,16 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
         color: newTeamColor,
         members: [],
         assigned: [],
+        savedTeamId: null,
       },
     ])
     setNewTeamName('')
     queryClient.invalidateQueries({ queryKey: ['running-session'] })
   }
 
-  // Lasting teams not in this session yet. The copy keeps no link to the
-  // original, so match on name.
+  // Lasting teams not in this session yet
   const { data: savedTeams = [] } = useSavedTeams()
-  const addable = savedTeams.filter((s) => !teams.some((t) => t.name === s.name))
+  const addable = savedTeams.filter((s) => !teams.some((t) => t.savedTeamId === s.id))
   const [addError, setAddError] = useState('')
 
   async function handleAddSaved(savedTeamId: string) {

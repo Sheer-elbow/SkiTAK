@@ -81,8 +81,8 @@ def copy_team_to_session(
     """
     team_id = db_session.execute(
         text("""
-            INSERT INTO skitak_teams (id, session_id, name, color)
-            SELECT :id, :session_id, name, color
+            INSERT INTO skitak_teams (id, session_id, name, color, saved_team_id)
+            SELECT :id, :session_id, name, color, id
             FROM skitak_saved_teams WHERE id = :saved_team_id
             RETURNING id
         """),

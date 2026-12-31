@@ -45,6 +45,7 @@ export interface Team {
   name: string
   color: TeamColor
   members: TeamMember[]      // devices that have reported in this session
+  savedTeamId: string | null // the lasting team it was copied from
   assigned: string[]         // names of the people the guide put in the team
 }
 

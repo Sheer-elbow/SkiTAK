@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS skitak_saved_teams (
     created_at   TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Which lasting team a session team was copied from. Only a note of the origin:
+-- the lasting team may since have changed or been deleted.
+ALTER TABLE skitak_teams ADD COLUMN IF NOT EXISTS saved_team_id UUID;
+
 -- The primary key keeps each client in at most one lasting team
 CREATE TABLE IF NOT EXISTS skitak_saved_team_clients (
     client_id    UUID PRIMARY KEY REFERENCES skitak_clients(id) ON DELETE CASCADE,

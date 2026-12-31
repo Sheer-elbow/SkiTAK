@@ -183,6 +183,16 @@ def test_changing_a_team_later_leaves_sessions_as_they_were(app, devices):
     assert len(get_session_track(devices, sid, "TAKAWARE")) == 2
 
 
+def test_session_teams_remember_which_lasting_team_they_came_from(app, session):
+    first, second = _team(app, "Blue"), _team(app, "Blue")
+    sid = _create_session(app, [second])[1]["session_id"]
+    _call(app, api.create_team_endpoint, sid, body={"name": "Blue"})  # this session only
+
+    copied = [t["saved_team_id"] for t in list_sessions(session)[0]["teams"]]
+    assert sorted(copied, key=str) == sorted([uuid.UUID(second), None], key=str)
+    assert uuid.UUID(first) not in copied
+
+
 def test_a_team_can_join_a_running_session_and_ending_it_cuts_nobody_off(app, devices):
     from opentakserver.models.user import User
 

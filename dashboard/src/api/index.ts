@@ -50,6 +50,7 @@ interface ApiTeam {
   color: string
   members?: Array<{ tak_uid: string; callsign: string }>
   assigned?: string[]
+  saved_team_id?: string | null
 }
 
 interface ApiSession {
@@ -71,6 +72,7 @@ function toTeam(t: ApiTeam): Team {
     color: (t.color as Team['color']) ?? 'Cyan',
     members: t.members ?? [],
     assigned: t.assigned ?? [],
+    savedTeamId: t.saved_team_id ?? null,
   }
 }
 

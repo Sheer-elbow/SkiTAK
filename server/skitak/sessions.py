@@ -57,7 +57,7 @@ def list_sessions(db: Session, limit: int = 50) -> list[dict[str, Any]]:
         session_ids = [s["id"] for s in sessions]
         teams = db.execute(
             text("""
-                SELECT id, session_id, name, color
+                SELECT id, session_id, name, color, saved_team_id
                 FROM skitak_teams
                 WHERE session_id = ANY(:session_ids)
             """),
