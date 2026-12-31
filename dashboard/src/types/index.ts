@@ -23,7 +23,7 @@ export interface Position {
 export interface Client {
   uid: string
   callsign: string
-  teamId: string | null
+  teamName: string | null
   teamColor: TeamColor
   position: Position | null
   speedMs: number | null
@@ -44,7 +44,23 @@ export interface Team {
   sessionId: string
   name: string
   color: TeamColor
-  members: TeamMember[]
+  members: TeamMember[]      // devices that have reported in this session
+  savedTeamId: string | null // the lasting team it was copied from
+  assigned: string[]         // names of the people the guide put in the team
+}
+
+/** A team that exists outside sessions. Starting a session copies it in. */
+export interface SavedTeam {
+  id: string
+  name: string
+  color: TeamColor
+  clients: Array<{
+    id: string
+    display_name: string
+    callsign: string
+    tak_uids: string[]
+    instructor: boolean
+  }>
 }
 
 export interface EmergencyAlert {

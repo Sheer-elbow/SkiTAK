@@ -4,7 +4,8 @@ SkiTAK's server-side extensions, packaged as an [OpenTAKServer](https://github.c
 plugin. OTS discovers it through the `opentakserver.plugin` entry point and registers its
 blueprints at startup:
 
-- `/api/skitak/sessions` — session and team management (guide-only, authenticated)
+- `/api/skitak/sessions` — session management, and the teams inside each session (guide-only, authenticated)
+- `/api/skitak/teams` — lasting teams, copied into a session when it starts (guide-only, authenticated)
 - `/api/skitak/clients` — persistent client roster (guide-only, authenticated)
 - `/api/skitak/enroll/<token>` — invite-token enrollment (native app JSON + iTAK/ATAK data package)
 - `/join/<token>` — invite landing page

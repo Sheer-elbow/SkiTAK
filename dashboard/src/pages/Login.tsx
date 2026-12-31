@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { login } from '@/api'
+import { login, NotAdministratorError } from '@/api'
 import { useStore } from '@/store'
 
 export function Login() {
@@ -19,8 +19,12 @@ export function Login() {
       const user = await login(username, password)
       setAuth(user)
       navigate('/')
-    } catch {
-      setError('Invalid username or password')
+    } catch (e) {
+      setError(
+        e instanceof NotAdministratorError
+          ? 'This account is for a phone. Sign in here with an administrator account.'
+          : 'Invalid username or password',
+      )
     } finally {
       setLoading(false)
     }

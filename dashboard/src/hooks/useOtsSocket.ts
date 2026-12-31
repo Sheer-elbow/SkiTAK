@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { useStore } from '@/store'
-import type { Client, EmergencyAlert, TeamColor } from '@/types'
+import type { EmergencyAlert } from '@/types'
 
 // OpenTAKServer pushes live updates over Socket.IO (namespace /socket.io,
 // same-origin session cookie auth):
@@ -64,16 +64,9 @@ function handlePoint(p: PointEvent) {
   if (!uid) return
 
   // Read fresh state — this handler outlives renders (no stale closures)
-  const { activeSession, upsertClient } = useStore.getState()
-  const team = activeSession?.teams.find((t) =>
-    t.members.some((m) => m.tak_uid === uid || (p.callsign && m.callsign === p.callsign)),
-  )
-
-  const client: Client = {
+  useStore.getState().upsertClient({
     uid,
     callsign: p.callsign ?? uid,
-    teamId: team?.id ?? null,
-    teamColor: (team?.color ?? 'Cyan') as TeamColor,
     position: {
       lat: p.latitude,
       lon: p.longitude,
@@ -86,8 +79,7 @@ function handlePoint(p: PointEvent) {
     heartRateBpm: null,
     lastSeen: p.timestamp ? new Date(p.timestamp) : new Date(),
     isOnline: true,
-  }
-  upsertClient(client)
+  })
 }
 
 interface GeofenceEvent {
