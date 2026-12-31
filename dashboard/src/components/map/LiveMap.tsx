@@ -7,10 +7,14 @@ import clsx from 'clsx'
 import {
   BASE_LAYERS,
   DEFAULT_BASE_LAYER,
-  PISTE_LAYER_ID,
+  DEFAULT_OVERLAYS,
+  OVERLAYS,
+  SLOPE_LEGEND,
   baseLayerId,
   buildStyle,
+  overlayLayerId,
   type BaseLayer,
+  type Overlay,
 } from './mapLayers'
 
 export function LiveMap() {
@@ -18,7 +22,7 @@ export function LiveMap() {
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<Record<string, maplibregl.Marker>>({})
   const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
-  const [showPistes, setShowPistes] = useState(true)
+  const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
 
   const clients = useStore((s) => s.clients)
   const pois = useStore((s) => s.pois)
@@ -40,7 +44,7 @@ export function LiveMap() {
 
     map.current = new maplibregl.Map({
       container: mapContainer.current,
-      style: buildStyle(activeLayer, showPistes),
+      style: buildStyle(activeLayer, overlays),
       center: [-2.0, 54.0],   // centre on UK by default
       zoom: 6,
     })
@@ -86,7 +90,7 @@ export function LiveMap() {
     if (canvas) canvas.style.cursor = drawingFence !== null ? 'crosshair' : ''
   }, [geofences, drawingFence])
 
-  // ── Switch base layer / piste overlay ────────────────────────────────────
+  // ── Switch base layer / overlays ─────────────────────────────────────────
   useEffect(() => {
     const m = map.current
     if (!m) return
@@ -96,8 +100,10 @@ export function LiveMap() {
     for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
       setVisible(baseLayerId(id), id === activeLayer)
     }
-    setVisible(PISTE_LAYER_ID, showPistes)
-  }, [activeLayer, showPistes])
+    for (const id of Object.keys(OVERLAYS) as Overlay[]) {
+      setVisible(overlayLayerId(id), overlays[id])
+    }
+  }, [activeLayer, overlays])
 
   // ── Update client markers ────────────────────────────────────────────────
   useEffect(() => {
@@ -191,35 +197,62 @@ export function LiveMap() {
         <span className="text-gray-400">/{Object.keys(clients).length} online</span>
       </div>
 
-      {/* Layer switcher — sits clear of a two-line attribution */}
-      <div className="absolute bottom-16 left-3 flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
-        {(Object.entries(BASE_LAYERS) as [BaseLayer, typeof BASE_LAYERS[BaseLayer]][]).map(([key, { label }]) => (
-          <button
-            key={key}
-            onClick={() => setActiveLayer(key)}
-            className={clsx(
-              'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
-              activeLayer === key
-                ? 'bg-accent text-white'
-                : 'text-gray-400 hover:text-white',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-        <button
-          onClick={() => setShowPistes((on) => !on)}
-          aria-pressed={showPistes}
-          title="Show ski runs and lifts (zoom in to see them)"
-          className={clsx(
-            'ml-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
-            showPistes ? 'bg-accent text-white' : 'text-gray-400 hover:text-white',
-          )}
-        >
-          Pistes
-        </button>
+      {/* Layer switchers — sit clear of a two-line attribution */}
+      <div className="absolute bottom-16 left-3 flex flex-col items-start gap-1">
+        {overlays.slopes && (
+          <div className="flex gap-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border pointer-events-none">
+            {SLOPE_LEGEND.map(({ label, color }) => (
+              <span key={label} className="flex items-center gap-1">
+                <span className="w-3 h-3 rounded-sm" style={{ background: color }} />
+                {label}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+          {(Object.keys(OVERLAYS) as Overlay[]).map((key) => (
+            <LayerButton
+              key={key}
+              label={OVERLAYS[key].label}
+              title={OVERLAYS[key].title}
+              active={overlays[key]}
+              onClick={() => setOverlays((o) => ({ ...o, [key]: !o[key] }))}
+            />
+          ))}
+        </div>
+        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+          {(Object.keys(BASE_LAYERS) as BaseLayer[]).map((key) => (
+            <LayerButton
+              key={key}
+              label={BASE_LAYERS[key].label}
+              active={activeLayer === key}
+              onClick={() => setActiveLayer(key)}
+            />
+          ))}
+        </div>
       </div>
     </div>
+  )
+}
+
+function LayerButton({ label, title, active, onClick }: {
+  label: string
+  title?: string
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      aria-pressed={active}
+      className={clsx(
+        'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+        active ? 'bg-accent text-white' : 'text-gray-400 hover:text-white',
+      )}
+    >
+      {label}
+    </button>
   )
 }
 

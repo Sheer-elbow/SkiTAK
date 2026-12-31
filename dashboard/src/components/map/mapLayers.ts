@@ -1,16 +1,28 @@
 import type { StyleSpecification } from 'maplibre-gl'
 
-export type BaseLayer = 'topo' | 'os-outdoor' | 'satellite'
+export type BaseLayer = 'topo' | 'ign' | 'os-outdoor' | 'satellite'
+export type Overlay = 'slopes' | 'routes' | 'pistes'
 
 export const DEFAULT_BASE_LAYER: BaseLayer = 'topo'
 
 interface RasterLayer {
   label: string
   tiles: string[]
+  title?: string
   minzoom?: number
   maxzoom: number
   attribution: string
+  opacity?: number
 }
+
+// Free, keyless layers from IGN, France's mapping agency.
+// Outside France most tiles are 404, which MapLibre leaves blank.
+const ignTiles = (layer: string) => [
+  'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+    `&LAYER=${layer}&STYLE=normal&FORMAT=image/png` +
+    '&TILEMATRIXSET=PM&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}',
+]
+const IGN_ATTRIBUTION = '© <a href="https://cartes.gouv.fr">IGN</a>'
 
 export const BASE_LAYERS: Record<BaseLayer, RasterLayer> = {
   // Default: worldwide, and needs no API key
@@ -25,6 +37,12 @@ export const BASE_LAYERS: Record<BaseLayer, RasterLayer> = {
     attribution:
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM, ' +
       '<a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  },
+  'ign': {
+    label: 'IGN France',
+    tiles: ignTiles('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'),
+    maxzoom: 19,
+    attribution: IGN_ATTRIBUTION,
   },
   'os-outdoor': {
     label: 'OS Outdoor',
@@ -42,30 +60,62 @@ export const BASE_LAYERS: Record<BaseLayer, RasterLayer> = {
   },
 }
 
-// Transparent overlay of ski runs and lifts, drawn over any base layer.
-// Their terms: no bulk downloads, and run your own cache above 50,000 tiles a day.
-const PISTES: RasterLayer = {
-  label: 'Pistes',
-  tiles: ['https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png'],
-  minzoom: 9,
-  maxzoom: 18,
-  attribution:
-    'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ' +
-    ' <a href="https://www.opensnowmap.org">OpenSnowMap</a> (CC-BY-SA)',
+// Transparent layers drawn over any base layer, bottom to top
+export const OVERLAYS: Record<Overlay, RasterLayer> = {
+  'slopes': {
+    label: 'Slope angle',
+    title: 'Shade slopes steeper than 30° (France only)',
+    tiles: ignTiles('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN'),
+    maxzoom: 16,
+    attribution: IGN_ATTRIBUTION,
+    opacity: 0.5,
+  },
+  'routes': {
+    label: 'Ski touring',
+    title: 'Show ski touring and snowshoe routes (France only)',
+    tiles: ignTiles('TRACES.RANDO.HIVERNALE'),
+    minzoom: 6,
+    maxzoom: 16,
+    attribution: IGN_ATTRIBUTION,
+  },
+  // Their terms: no bulk downloads, and run your own cache above 50,000 tiles a day
+  'pistes': {
+    label: 'Pistes',
+    title: 'Show ski runs and lifts (zoom in to see them)',
+    tiles: ['https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png'],
+    minzoom: 9,
+    maxzoom: 18,
+    attribution:
+      'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ' +
+      '<a href="https://www.opensnowmap.org">OpenSnowMap</a> (CC-BY-SA)',
+  },
 }
 
-export const PISTE_LAYER_ID = 'pistes'
+export const DEFAULT_OVERLAYS: Record<Overlay, boolean> = {
+  slopes: false,
+  routes: false,
+  pistes: true,
+}
+
+// Colours of IGN's slope-angle tiles
+export const SLOPE_LEGEND = [
+  { label: '30–35°', color: '#f1e70b' },
+  { label: '35–40°', color: '#f86f21' },
+  { label: '40–45°', color: '#f80000' },
+  { label: 'over 45°', color: '#cb87ba' },
+]
 
 export const baseLayerId = (id: BaseLayer) => `base-${id}`
+export const overlayLayerId = (id: Overlay) => `overlay-${id}`
 
 /**
- * One style holding every base layer plus the piste overlay. Switching layers
+ * One style holding every base layer and overlay. Switching layers
  * only changes visibility, so tracks, fences and markers stay in place.
  * MapLibre doesn't request tiles for hidden layers.
  */
 export function buildStyle(
   base: BaseLayer = DEFAULT_BASE_LAYER,
-  showPistes = true,
+  overlays: Record<Overlay, boolean> = DEFAULT_OVERLAYS,
 ): StyleSpecification {
   const style: StyleSpecification = { version: 8, sources: {}, layers: [] }
 
@@ -83,13 +133,16 @@ export function buildStyle(
       type: 'raster',
       source: id,
       layout: { visibility: visible ? 'visible' : 'none' },
+      paint: { 'raster-opacity': layer.opacity ?? 1 },
     })
   }
 
   for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
     add(baseLayerId(id), BASE_LAYERS[id], id === base)
   }
-  add(PISTE_LAYER_ID, PISTES, showPistes)
+  for (const id of Object.keys(OVERLAYS) as Overlay[]) {
+    add(overlayLayerId(id), OVERLAYS[id], overlays[id])
+  }
 
   return style
 }
