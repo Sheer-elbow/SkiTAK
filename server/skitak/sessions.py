@@ -101,7 +101,62 @@ def end_session(db: Session, session_id: uuid.UUID) -> None:
         text("UPDATE skitak_sessions SET ended_at = :now WHERE id = :id"),
         {"now": datetime.now(timezone.utc), "id": session_id},
     )
+    _update_client_totals(db, session_id)
     db.commit()
+
+
+def _update_client_totals(db: Session, session_id: uuid.UUID) -> None:
+    """
+    Refresh the roster totals of everyone recorded in a session. Recomputed from
+    all their ended sessions, so ending a session twice cannot count it twice.
+    Someone running two apps is counted once, by the device that went furthest.
+    """
+    db.execute(
+        text("""
+            WITH recorded AS (
+                SELECT DISTINCT u.id AS user_id, u.username
+                FROM skitak_track_points tp
+                JOIN euds e ON e.uid = tp.tak_uid
+                JOIN "user" u ON u.id = e.user_id
+                WHERE tp.session_id = :session_id
+            ),
+            steps AS (
+                SELECT r.username, tp.session_id, tp.tak_uid,
+                       ST_Distance(
+                           tp.location,
+                           LAG(tp.location) OVER (
+                               PARTITION BY tp.session_id, tp.tak_uid
+                               ORDER BY tp.recorded_at
+                           )
+                       ) AS dist_m
+                FROM recorded r
+                JOIN euds e ON e.user_id = r.user_id
+                JOIN skitak_track_points tp ON tp.tak_uid = e.uid
+                JOIN skitak_sessions s ON s.id = tp.session_id
+                WHERE s.ended_at IS NOT NULL
+            ),
+            per_device AS (
+                SELECT username, session_id, COALESCE(SUM(dist_m), 0) AS dist_m
+                FROM steps
+                GROUP BY username, session_id, tak_uid
+            ),
+            per_session AS (
+                SELECT username, session_id, MAX(dist_m) AS dist_m
+                FROM per_device
+                GROUP BY username, session_id
+            ),
+            totals AS (
+                SELECT username, COUNT(*) AS sessions, SUM(dist_m) / 1000.0 AS km
+                FROM per_session
+                GROUP BY username
+            )
+            UPDATE skitak_clients c
+            SET total_sessions = t.sessions, total_distance_km = t.km
+            FROM totals t
+            WHERE c.callsign = t.username
+        """),
+        {"session_id": session_id},
+    )
 
 
 def create_team(
