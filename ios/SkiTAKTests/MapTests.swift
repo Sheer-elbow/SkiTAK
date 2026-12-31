@@ -49,28 +49,26 @@ final class MapTests: XCTestCase {
 
     /// Tignes is inside the rough box around Piedmont, so both are asked there
     func testUsesPiedmontInItalyAndIGNWhereItHasNothing() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [HeightServers.self]
-        let session = URLSession(configuration: configuration)
-        defer { HeightServers.replies = [:] }
+        let session = FakeServers.session()
+        defer { FakeServers.replies = [:] }
         let french = Data(#"{"elevations": [2100, 2100, 2100, 2100, 2100]}"#.utf8)
         let sestriere = CLLocationCoordinate2D(latitude: 44.957, longitude: 6.879)
         let tignes = CLLocationCoordinate2D(latitude: 45.468, longitude: 6.906)
         let piedmont = try piedmontReply()
 
-        HeightServers.replies = [HeightServers.italy: piedmont, HeightServers.france: french]
+        FakeServers.replies = [FakeServers.piedmont: piedmont, FakeServers.ign: french]
         let inItaly = try await TerrainService.lookUp(sestriere, session: session)
         XCTAssertEqual(inItaly.height, 1906.6, accuracy: 0.1)
 
         // Piedmont says it has no data (-99)
         var outside = piedmont
         outside.replaceSubrange(outside.count - 4..<outside.count, with: [0, 0, 0xC6, 0xC2])
-        HeightServers.replies[HeightServers.italy] = outside
+        FakeServers.replies[FakeServers.piedmont] = outside
         let inTignes = try await TerrainService.lookUp(tignes, session: session)
         XCTAssertEqual(inTignes.height, 2100)
 
         // Piedmont's server is down
-        HeightServers.replies = [HeightServers.france: french]
+        FakeServers.replies = [FakeServers.ign: french]
         let withoutItaly = try await TerrainService.lookUp(tignes, session: session)
         XCTAssertEqual(withoutItaly.height, 2100)
     }
@@ -109,27 +107,5 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(items.first { $0.name == "lat" }?.value,
                        "45.452000|45.452112|45.451888|45.452000|45.452000")
         XCTAssertEqual(items.first { $0.name == "lon" }?.value?.split(separator: "|").count, 5)
-    }
-}
-
-/// Stands in for both height servers. A host without a reply can't be reached.
-private final class HeightServers: URLProtocol {
-    static let france = "data.geopf.fr"
-    static let italy = "geomap.reteunitaria.piemonte.it"
-    static var replies: [String: Data] = [:]
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
-
-    override func startLoading() {
-        guard let url = request.url, let data = Self.replies[url.host ?? ""],
-              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
-            return
-        }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
     }
 }

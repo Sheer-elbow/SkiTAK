@@ -53,7 +53,7 @@ struct StatusView: View {
                         Link("Open guide dashboard", destination: url)
                     }
                 } footer: {
-                    Text("Opens in Safari. Needs a guide's username and password, and a signal.")
+                    Text("Opens in Safari. Needs an administrator's sign-in, and a signal.")
                 }
             }
             .navigationTitle("Status")

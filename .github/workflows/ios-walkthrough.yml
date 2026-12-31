@@ -59,6 +59,10 @@ jobs:
             --preset PresetMediumQuality --replace || cp "$RUNNER_TEMP/full.mov" walkthrough/walkthrough.mov
           grep -qE "^Test Case .*testJoiningSharingAndSOS.* passed" test.log || result=1
           exit "$result"
+      - name: Temporary check of the real forecast
+        if: always()
+        run: |
+          curl -s "https://api.open-meteo.com/v1/forecast?latitude=45.448&longitude=6.943&elevation=2700&hourly=temperature_2m,wind_gusts_10m,snowfall,freezing_level_height,weather_code&daily=temperature_2m_max,temperature_2m_min,wind_gusts_10m_max,snowfall_sum,weather_code&forecast_hours=48&timezone=auto&timeformat=unixtime" | cut -c1-6000
       - name: What the server received
         if: always()
         run: cp received.xml walkthrough/ && cat received.xml server.log

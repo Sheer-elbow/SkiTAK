@@ -9,15 +9,18 @@ What it does today:
   touring routes
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
+- **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
+  its dates. For Tignes and Val d'Isère it links to Météo-France for now
+- **Mountain forecast** for each ski area and any point you tap, at that height
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
-- **Guide dashboard**: a link that opens it in Safari, for people with a guide login
+- **Guide dashboard**: a link that opens it in Safari, for administrators
 
-Maps, heights and other people's positions need a signal for now. Weather,
-avalanche bulletins, saved areas, push-to-talk and alerts pushed from the
-server are not built yet.
+Maps, heights and other people's positions need a signal for now. The last
+bulletin and forecast for each ski area are kept. Saved map areas, push-to-talk
+and alerts pushed from the server are not built yet.
 
 ## Put it on your iPhone
 
@@ -68,6 +71,10 @@ which Xcode downloads the first time you open the project. Its layers match the
 web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
 together. Heights come straight from IGN, France's mapping agency, and from
 Regione Piemonte for Italy, with no key.
+
+The avalanche bulletin comes straight from AINEVA, Italy's avalanche service, and
+forecasts from Open-Meteo, which is free for non-commercial use. Neither needs a
+key. Météo-France's bulletin does, and its open archive is a day late.
 
 Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
 from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard
