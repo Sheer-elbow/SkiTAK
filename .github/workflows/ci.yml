@@ -63,6 +63,7 @@ jobs:
           POSTGRES_PASSWORD: ci-password
           SECRET_KEY: ci-secret
           SECURITY_PASSWORD_SALT: ci-salt
+          OTS_CA_PASSWORD: ci-ca-password
         run: |
           docker compose -f docker/docker-compose.yml config -q
           docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml config -q
