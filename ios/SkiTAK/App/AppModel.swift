@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
 
     let location: LocationManager
     let cot: CoTClient
+    let group: GroupStore
 
     @Published private(set) var isSharing: Bool
     /// Saved, so that an SOS can still be seen and cancelled after a restart
@@ -29,10 +30,12 @@ final class AppModel: ObservableObject {
     init(
         location: LocationManager = LocationManager(),
         cot: CoTClient = CoTClient(),
+        group: GroupStore = GroupStore(),
         defaults: UserDefaults = .standard
     ) {
         self.location = location
         self.cot = cot
+        self.group = group
         self.defaults = defaults
         isSharing = defaults.object(forKey: "skitak.sharing") as? Bool ?? true
         let saved = defaults.data(forKey: Self.sosKey)
@@ -53,6 +56,16 @@ final class AppModel: ObservableObject {
             guard let self, self.sos == .waitingForFix else { return }
             self.sendSOS(at: fix)
         }
+        cot.incomingCoT
+            .sink { [weak group] xml in group?.receive(xml) }
+            .store(in: &subscriptions)
+        group.onSOS = { sos in
+            NotificationManager.show(
+                title: "SOS from \(sos.callsign)",
+                body: "Open SkiTAK to see where they are."
+            )
+        }
+
         // Joining a server empties the queue. An SOS that hadn't gone still
         // has to, so send it to the new group with the next fix.
         cot.$configuration
@@ -60,6 +73,7 @@ final class AppModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in
                 guard let self else { return }
+                self.group.removeAll()
                 switch self.sos {
                 case .waitingForSignal: self.sos = .waitingForFix
                 case .sent: self.sos = .idle

@@ -11,7 +11,7 @@ struct ContentView: View {
 
             // cotClient is observed here so that joining switches the screen
             if cotClient.configuration != nil && model.isEnrolled {
-                StatusView()
+                MapScreen()
             } else {
                 OnboardingView()
             }

@@ -1,0 +1,296 @@
+import CoreLocation
+import MapLibre
+import SwiftUI
+
+/// What the person last tapped on the map
+enum MapSelection: Equatable {
+    case person(String)
+    case point(latitude: Double, longitude: Double)
+}
+
+/// A one-off instruction to move the map
+struct CameraMove: Equatable {
+    let id = UUID()
+    let points: [CLLocationCoordinate2D]
+
+    static func == (a: CameraMove, b: CameraMove) -> Bool { a.id == b.id }
+}
+
+/// The map itself: tiles, the group, and this phone.
+struct GroupMapView: UIViewRepresentable {
+
+    /// Shown until the phone has a position: Tignes and Val d'Isère
+    static let startingPoint = CLLocationCoordinate2D(latitude: 45.455, longitude: 6.925)
+
+    let base: String
+    let overlays: Set<String>
+    let people: [GroupStore.Person]
+    let alerts: [GroupStore.SOS]
+    let ownPosition: CLLocationCoordinate2D?
+    let cameraMove: CameraMove?
+    let now: Date
+    @Binding var selection: MapSelection?
+
+    func makeUIView(context: Context) -> MLNMapView {
+        let map = MLNMapView(
+            frame: .zero, styleJSON: MapLayers.styleJSON(base: base, overlays: overlays)
+        )
+        map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        map.delegate = context.coordinator
+        map.maximumZoomLevel = 18
+        map.allowsTilting = false
+        map.logoView.isHidden = true
+        // The sources' credits must stay reachable
+        map.attributionButtonPosition = .topLeft
+        map.attributionButtonMargins = CGPoint(x: 12, y: 64)
+        map.compassViewPosition = .topLeft
+        map.compassViewMargins = CGPoint(x: 12, y: 100)
+        map.setCenter(ownPosition ?? Self.startingPoint, zoomLevel: ownPosition == nil ? 11 : 14, animated: false)
+        map.accessibilityIdentifier = "map"
+
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator, action: #selector(Coordinator.tapped)
+        )
+        for case let recogniser as UITapGestureRecognizer in map.gestureRecognizers ?? []
+        where recogniser.numberOfTapsRequired > 1 {
+            tap.require(toFail: recogniser)
+        }
+        tap.delegate = context.coordinator
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    func updateUIView(_ map: MLNMapView, context: Context) {
+        context.coordinator.update(map, to: self)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    // MARK: - Coordinator
+
+    final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+
+        private var view: GroupMapView
+        private var annotations: [String: MarkerAnnotation] = [:]
+        private var lastMove: CameraMove?
+
+        init(_ view: GroupMapView) {
+            self.view = view
+        }
+
+        func update(_ map: MLNMapView, to view: GroupMapView) {
+            self.view = view
+            if let style = map.style { showLayers(in: style) }
+            showMarkers(on: map)
+            if let move = view.cameraMove, move != lastMove {
+                lastMove = move
+                go(to: move.points, on: map)
+            }
+        }
+
+        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            showLayers(in: style)
+        }
+
+        private func showLayers(in style: MLNStyle) {
+            for layer in MapLayers.bases + MapLayers.overlays {
+                guard let shown = style.layer(withIdentifier: layer.id) else { continue }
+                let isVisible = layer.id == view.base || view.overlays.contains(layer.id)
+                if shown.isVisible != isVisible { shown.isVisible = isVisible }
+            }
+        }
+
+        private func go(to points: [CLLocationCoordinate2D], on map: MLNMapView) {
+            guard let first = points.first else { return }
+            guard points.count > 1 else {
+                map.setCenter(first, zoomLevel: max(map.zoomLevel, 14), animated: true)
+                return
+            }
+            let latitudes = points.map(\.latitude), longitudes = points.map(\.longitude)
+            let margin = 0.002  // don't zoom right in on people standing together
+            let bounds = MLNCoordinateBounds(
+                sw: CLLocationCoordinate2D(
+                    latitude: latitudes.min()! - margin, longitude: longitudes.min()! - margin
+                ),
+                ne: CLLocationCoordinate2D(
+                    latitude: latitudes.max()! + margin, longitude: longitudes.max()! + margin
+                )
+            )
+            map.setVisibleCoordinateBounds(
+                bounds, edgePadding: UIEdgeInsets(top: 130, left: 50, bottom: 180, right: 70),
+                animated: true, completionHandler: nil
+            )
+        }
+
+        // MARK: Markers
+
+        private func showMarkers(on map: MLNMapView) {
+            var wanted: [String: (CLLocationCoordinate2D, MarkerAppearance)] = [:]
+            let inTrouble = Set(view.alerts.map(\.id))
+            for person in view.people {
+                wanted[person.id] = (person.coordinate, MarkerAppearance(
+                    label: person.callsign,
+                    colour: TeamColour.colour(named: person.teamColor),
+                    isFaded: person.isOutOfDate(at: view.now) && !inTrouble.contains(person.id),
+                    isSOS: inTrouble.contains(person.id),
+                    isSelected: view.selection == .person(person.id)
+                ))
+            }
+            // An SOS from someone who hasn't sent a position otherwise
+            for alert in view.alerts where wanted[alert.id] == nil {
+                guard let coordinate = alert.coordinate else { continue }
+                wanted[alert.id] = (coordinate, MarkerAppearance(
+                    label: alert.callsign, colour: .systemRed, isFaded: false, isSOS: true,
+                    isSelected: view.selection == .person(alert.id)
+                ))
+            }
+            if let own = view.ownPosition {
+                wanted[Self.ownID] = (own, MarkerAppearance(
+                    label: "You", colour: .systemBlue, isFaded: false, isSOS: false, isSelected: false
+                ))
+            }
+            if case .point(let latitude, let longitude)? = view.selection {
+                wanted[Self.pointID] = (
+                    CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+                    MarkerAppearance(label: "", colour: .black, isFaded: false, isSOS: false, isSelected: true)
+                )
+            }
+
+            for (id, annotation) in annotations where wanted[id] == nil {
+                map.removeAnnotation(annotation)
+                annotations[id] = nil
+            }
+            for (id, (coordinate, appearance)) in wanted {
+                if let annotation = annotations[id] {
+                    if annotation.coordinate.latitude != coordinate.latitude
+                        || annotation.coordinate.longitude != coordinate.longitude {
+                        annotation.coordinate = coordinate
+                    }
+                    if annotation.appearance != appearance {
+                        annotation.appearance = appearance
+                        (map.view(for: annotation) as? MarkerView)?.show(appearance)
+                    }
+                } else {
+                    let annotation = MarkerAnnotation(id: id, appearance: appearance)
+                    annotation.coordinate = coordinate
+                    annotations[id] = annotation
+                    map.addAnnotation(annotation)
+                }
+            }
+        }
+
+        private static let ownID = "own-position"
+        private static let pointID = "tapped-point"
+
+        func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
+            guard let annotation = annotation as? MarkerAnnotation else { return nil }
+            let marker = mapView.dequeueReusableAnnotationView(withIdentifier: MarkerView.reuseID) as? MarkerView
+                ?? MarkerView(reuseIdentifier: MarkerView.reuseID)
+            marker.show(annotation.appearance)
+            return marker
+        }
+
+        // MARK: Taps
+
+        /// The map has its own tap for selecting markers; ours must still fire
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            other is UITapGestureRecognizer
+        }
+
+        func mapView(_ mapView: MLNMapView, didSelect annotation: MLNAnnotation) {
+            mapView.deselectAnnotation(annotation, animated: false)
+        }
+
+        @objc func tapped(_ recogniser: UITapGestureRecognizer) {
+            guard let map = recogniser.view as? MLNMapView else { return }
+            let tap = recogniser.location(in: map)
+            let nearest = annotations.values
+                .filter { $0.id != Self.ownID && $0.id != Self.pointID }
+                .map { annotation -> (String, CGFloat) in
+                    let place = map.convert(annotation.coordinate, toPointTo: map)
+                    return (annotation.id, hypot(place.x - tap.x, place.y - tap.y))
+                }
+                .min { $0.1 < $1.1 }
+            if let nearest, nearest.1 < 32 {
+                view.selection = .person(nearest.0)
+            } else {
+                let coordinate = map.convert(tap, toCoordinateFrom: map)
+                view.selection = .point(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            }
+        }
+    }
+}
+
+// MARK: - Markers
+
+struct MarkerAppearance: Equatable {
+    let label: String
+    let colour: UIColor
+    let isFaded: Bool
+    let isSOS: Bool
+    let isSelected: Bool
+}
+
+private final class MarkerAnnotation: MLNPointAnnotation {
+    let id: String
+    var appearance: MarkerAppearance
+
+    init(id: String, appearance: MarkerAppearance) {
+        self.id = id
+        self.appearance = appearance
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+}
+
+/// A dot on the exact position, with the name underneath
+private final class MarkerView: MLNAnnotationView {
+    static let reuseID = "marker"
+
+    private let dot = UIView()
+    private let name = UILabel()
+
+    override init(reuseIdentifier: String?) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 130, height: 48)
+        centerOffset = CGVector(dx: 0, dy: 10)  // puts the dot, not the middle, on the spot
+        isUserInteractionEnabled = false        // the map handles taps
+        dot.layer.borderColor = UIColor.white.cgColor
+        dot.layer.shadowOpacity = 0.5
+        dot.layer.shadowRadius = 2
+        dot.layer.shadowOffset = .zero
+        name.font = .systemFont(ofSize: 12, weight: .semibold)
+        name.textColor = .white
+        name.textAlignment = .center
+        name.layer.cornerRadius = 4
+        name.clipsToBounds = true
+        addSubview(dot)
+        addSubview(name)
+        isAccessibilityElement = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    func show(_ appearance: MarkerAppearance) {
+        let size: CGFloat = appearance.isSOS || appearance.isSelected ? 24 : 18
+        dot.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        dot.center = CGPoint(x: bounds.midX, y: 14)
+        dot.layer.cornerRadius = size / 2
+        dot.layer.borderWidth = appearance.isSelected ? 4 : 2.5
+        dot.backgroundColor = appearance.isSOS ? .systemRed : appearance.colour
+
+        let text = appearance.isSOS ? "SOS \(appearance.label)" : appearance.label
+        name.isHidden = text.isEmpty
+        name.text = text
+        name.backgroundColor = appearance.isSOS ? .systemRed : UIColor.black.withAlphaComponent(0.7)
+        let width = min(name.intrinsicContentSize.width + 10, bounds.width)
+        name.frame = CGRect(x: (bounds.width - width) / 2, y: 29, width: width, height: 18)
+
+        alpha = appearance.isFaded ? 0.5 : 1
+        accessibilityLabel = text.isEmpty ? "Chosen point" : text
+    }
+}

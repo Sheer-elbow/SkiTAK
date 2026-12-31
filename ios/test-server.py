@@ -10,6 +10,8 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18089  normal
     18090  drops its first connection, then normal
     18091  certificate from a CA the phone doesn't know
+    18092  normal, with two other people in the group. One of them sends an SOS
+           once the phone has cancelled its own
     18443  the invite page's enrolment reply, over HTTPS, for any token
 
 Each event received is acknowledged with one naming who sent what.
@@ -22,6 +24,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from xml.etree import ElementTree
 from xml.sax.saxutils import quoteattr
@@ -89,12 +92,62 @@ class Handler(socketserver.BaseRequestHandler):
                 )
 
 
+def group_event(uid, name, kind, lat, lon, detail):
+    def stamp(seconds):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + seconds))
+    return (
+        f'<event how="m-g" stale="{stamp(300)}" start="{stamp(0)}" time="{stamp(0)}"'
+        f' type="{kind}" uid="{uid}" version="2.0">'
+        f'<point ce="5.0" hae="2450.0" lat="{lat:.6f}" le="8.0" lon="{lon:.6f}"/>'
+        f'<detail><contact callsign="{name}" endpoint="*:-1:stcp"/>{detail}</detail></event>'
+    ).encode()
+
+
+class GroupHandler(socketserver.BaseRequestHandler):
+    """Events in the form OpenTAKServer 1.8.4 passes them on."""
+
+    def handle(self):
+        self.request.do_handshake()
+        self.request.settimeout(1)
+        received, step, sos_until = b"", 0, 0
+        while True:
+            try:
+                data = self.request.recv(65536)
+                if not data:
+                    return
+                received += data
+            except TimeoutError:
+                pass
+            while (end := received.find(b"</event>")) >= 0:
+                end += len(b"</event>")
+                event, received = received[:end], received[end:]
+                print(event.decode(), flush=True)
+                if b'type="b-a-o-can"' in event:
+                    sos_until = time.time() + 25
+                    self.request.sendall(group_event(
+                        "TEST-2-9-1-1", "BoldFox7", "b-a-o-tbl", 45.4592, 6.9010,
+                        '<emergency type="911">BoldFox7</emergency>'))
+            if sos_until and time.time() > sos_until:
+                sos_until = 0
+                self.request.sendall(group_event(
+                    "TEST-2-9-1-1", "BoldFox7", "b-a-o-can", 45.4592, 6.9010,
+                    '<emergency cancel="true">BoldFox7</emergency>'))
+            step += 1
+            for uid, name, colour, lat, lon in (
+                ("TEST-1", "SwiftHare22", "Orange", 45.4530 + step * 0.00005, 6.9075),
+                ("TEST-2", "BoldFox7", "Cyan", 45.4592, 6.9010),
+            ):
+                self.request.sendall(group_event(uid, name, "a-f-G-U-C", lat, lon, (
+                    f'<__group name="{colour}" role="Team Member"/>'
+                    '<track course="10.0" speed="5.5"/><status battery="76"/>')))
+
+
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port, ca, trusted_ca, drops=0):
-        super().__init__(("localhost", port), Handler)
+    def __init__(self, port, ca, trusted_ca, drops=0, handler=Handler):
+        super().__init__(("localhost", port), handler)
         self.drops = drops
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(*issue(ca, "localhost", "server", 365))
@@ -138,8 +191,9 @@ def main():
     openssl("pkcs12", *legacy, "-export", "-in", pem, "-inkey", key, "-out", p12,
             "-name", CALLSIGN, "-passout", f"pass:{PASSWORD}")
 
-    servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca)]
-    payload = json.dumps({
+    servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca),
+               Server(18092, ca, ca, handler=GroupHandler)]
+    payload = {
         "callsign": CALLSIGN,
         "teamName": "Family",
         "teamColor": "Orange",
@@ -149,9 +203,9 @@ def main():
         "caCertBase64": base64.b64encode((ca / "ca.pem").read_bytes()).decode(),
         "clientP12Base64": base64.b64encode(p12.read_bytes()).decode(),
         "p12Passphrase": PASSWORD,
-    })
-    servers.append(enrolment_server(ca, payload.encode()))
-    (folder / "payload.json").write_text(payload)
+    }
+    servers.append(enrolment_server(ca, json.dumps(payload | {"serverPort": 18092}).encode()))
+    (folder / "payload.json").write_text(json.dumps(payload))
 
     for server in servers[1:]:
         threading.Thread(target=server.serve_forever, daemon=True).start()

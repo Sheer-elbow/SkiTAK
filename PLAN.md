@@ -335,8 +335,8 @@ SkiTAK/
 |----------|--------|--------|
 | Server base | Fork OpenTAKServer | Best Python TAK implementation; avoids reinventing CoT routing |
 | Database | PostgreSQL + PostGIS | Spatial track queries non-negotiable for post-activity features |
-| iOS client | Thin native wrapper | Background location + zero-friction onboarding impossible with iTAK or PWA alone |
-| UI approach | React web app in WKWebView | Build once, works in browser (guide dashboard) and in app |
+| iOS client | Native app | Background location + zero-friction onboarding impossible with iTAK or PWA alone |
+| UI approach | React web app for guides; built-in MapLibre map in the iOS app | Changed December 2026: a web page can't work without signal, and needs a guide login |
 | Offline | Meshtastic LoRa + local Pi | Equestrian and backcountry users have no signal |
 | Voice | Mumble via OTS auth | Lowest complexity path to encrypted PTT |
 | Deployment | Docker Compose | Single command, portable, Pi-compatible |

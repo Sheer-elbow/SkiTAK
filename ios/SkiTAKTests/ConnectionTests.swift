@@ -33,7 +33,8 @@ final class ConnectionTests: XCTestCase {
 
     private func makeClient() -> CoTClient {
         let client = CoTClient(defaults: defaults, events: EventQueue(directory: directory))
-        client.onIncomingCoT = { [weak self] xml in self?.acknowledged.append(xml) }
+        client.incomingCoT.sink { [weak self] xml in self?.acknowledged.append(xml) }
+            .store(in: &subscriptions)
         return client
     }
 
@@ -115,6 +116,18 @@ final class ConnectionTests: XCTestCase {
         client.cancelEmergency(location: nil)
         wait { self.acknowledgedTypes.last == "b-a-o-can" }
         wait { self.client.connectionState == .disconnected }
+    }
+
+    func testShowsTheRestOfTheGroup() {
+        usePort(18092)
+        let group = GroupStore()
+        let model = AppModel(cot: client, group: group, defaults: defaults)
+        client.sendPosition(fix())
+        client.connect()
+        wait { group.people.count == 2 }
+        XCTAssertEqual(group.people["TEST-1"]?.callsign, "SwiftHare22")
+        XCTAssertEqual(group.people["TEST-2"]?.teamColor, "Cyan")
+        XCTAssertEqual(model.sos, .idle)
     }
 
     func testRefusesAServerWithAStrangersCertificate() {

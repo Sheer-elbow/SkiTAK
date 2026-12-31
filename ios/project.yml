@@ -12,6 +12,11 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
 
+packages:
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.2.0
+
 targets:
   SkiTAK:
     type: application
@@ -20,12 +25,15 @@ targets:
       - path: SkiTAK
         excludes:
           - "Info.plist"
+    dependencies:
+      - package: MapLibre
+        product: MapLibre
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.skitak.app
         INFOPLIST_FILE: SkiTAK/Info.plist
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: 0.2.0
+        MARKETING_VERSION: 0.3.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: false
 

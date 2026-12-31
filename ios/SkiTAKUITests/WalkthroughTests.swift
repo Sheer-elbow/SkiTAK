@@ -1,7 +1,6 @@
 import XCTest
 
-/// Uses the app as a new member of a group would, from pasting an invite to
-/// cancelling an SOS, saving a picture of each screen. Needs
+/// Uses the app as a new member of a group would: joining, the map, an SOS, saving a picture of each screen. Needs
 /// `ios/test-server.py`, as set up in .github/workflows/ios-walkthrough.yml.
 final class WalkthroughTests: XCTestCase {
 
@@ -32,17 +31,22 @@ final class WalkthroughTests: XCTestCase {
         confirmation.buttons["Join"].tap()
 
         answerPermissionQuestions()
-        XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 90))
-        XCTAssertTrue(gpsRow(contains: "Within").waitForExistence(timeout: 60))
-        picture("sharing-live")
+        let status = app.buttons["status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30))
+        waitForLabel(of: status, toContain: "Live", timeout: 90)
+        waitForLabel(of: status, toContain: "2 others", timeout: 60)
+        pause(8)  // for the map's pictures to load
+        picture("map-with-group")
+
+        chooseLayers()
+        lookUpAPoint()
 
         // Keeps sharing while another app, or none, is on screen
         XCUIDevice.shared.press(.home)
-        pause(3)
         picture("in-the-background")
-        pause(15)
+        pause(8)
         app.activate()
-        XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 30))
+        waitForLabel(of: status, toContain: "Live", timeout: 30)
 
         app.buttons["SOS"].firstMatch.tap()
         let send = app.buttons["Send SOS"].firstMatch
@@ -52,20 +56,54 @@ final class WalkthroughTests: XCTestCase {
         let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SOS sent at'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 60))
         picture("sos-sent")
-
         app.buttons["Cancel SOS"].tap()
-        XCTAssertTrue(app.buttons["SOS"].firstMatch.waitForExistence(timeout: 20))
 
+        let theirs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'SOS from BoldFox7'")).firstMatch
+        XCTAssertTrue(theirs.waitForExistence(timeout: 30))
+        theirs.tap()
+        pause(3)
+        picture("sos-from-someone-else")
+        app.buttons["Close"].firstMatch.tap()
+
+        status.tap()
         let sharing = app.switches.firstMatch
+        XCTAssertTrue(sharing.waitForExistence(timeout: 20))
+        picture("status")
         sharing.switches.firstMatch.exists ? sharing.switches.firstMatch.tap() : sharing.tap()
         XCTAssertTrue(app.staticTexts["Paused"].firstMatch.waitForExistence(timeout: 30))
         picture("paused")
     }
 
+    private func chooseLayers() {
+        app.buttons["Map layers"].tap()
+        let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
+        XCTAssertTrue(slopes.waitForExistence(timeout: 20))
+        picture("layers")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch.tap()
+        slopes.switches.firstMatch.exists ? slopes.switches.firstMatch.tap() : slopes.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["over 45°"].waitForExistence(timeout: 20))
+        pause(8)
+        picture("french-map-with-slopes")
+    }
+
+    private func lookUpAPoint() {
+        app.otherElements["map"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35)).tap()
+        // Either a height or the reason there isn't one: this part needs IGN
+        XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
+        pause(5)
+        picture("height-and-slope")
+        app.buttons["Close"].firstMatch.tap()
+    }
+
     // MARK: - Helpers
 
-    private func gpsRow(contains text: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    private func waitForLabel(of element: XCUIElement, toContain text: String, timeout: TimeInterval) {
+        let contains = expectation(
+            for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element
+        )
+        wait(for: [contains], timeout: timeout)
     }
 
     /// iOS asks about notifications and location, in no fixed order

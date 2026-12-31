@@ -1,0 +1,191 @@
+import CoreLocation
+import SwiftUI
+
+/// The main screen: the map, with everything else on top of it.
+struct MapScreen: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var locationManager: LocationManager
+    @EnvironmentObject var cotClient: CoTClient
+    @EnvironmentObject var group: GroupStore
+    @EnvironmentObject var deepLinkHandler: DeepLinkHandler
+
+    @AppStorage("skitak.map.base") private var base = MapLayers.topo.id
+    @AppStorage("skitak.map.slopes") private var showsSlopes = false
+    @AppStorage("skitak.map.routes") private var showsRoutes = false
+    @AppStorage("skitak.map.pistes") private var showsPistes = true
+
+    @State private var selection: MapSelection?
+    @State private var cameraMove: CameraMove?
+    @State private var hasFoundSelf = false
+    @State private var isShowingLayers = false
+    @State private var isShowingStatus = false
+    @State private var isConfirmingSOS = false
+
+    var body: some View {
+        ZStack {
+            // Redrawn regularly so that old positions fade by themselves
+            TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                GroupMapView(
+                    base: base,
+                    overlays: overlays,
+                    people: Array(group.people.values),
+                    alerts: Array(group.alerts.values),
+                    ownPosition: ownPosition,
+                    cameraMove: cameraMove,
+                    now: timeline.date,
+                    selection: $selection
+                )
+            }
+            .ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                HStack(alignment: .top) {
+                    statusButton
+                    Spacer()
+                    mapButtons
+                }
+                notices
+                Spacer()
+                if showsSlopes { SlopeLegend() }
+                if let selection {
+                    SelectionCard(selection: selection) { self.selection = nil }
+                }
+                SOSPanel(isConfirming: $isConfirmingSOS)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+        .onAppear(perform: findSelf)
+        .onChange(of: locationManager.location) { findSelf() }
+        .sheet(isPresented: $isShowingLayers) {
+            LayersSheet(
+                base: $base, slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $isShowingStatus) {
+            StatusView {
+                // Let the sheet go first: only one can be on screen
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { isConfirmingSOS = true }
+            }
+        }
+    }
+
+    // MARK: - State
+
+    private var overlays: Set<String> {
+        var shown: Set<String> = []
+        if showsSlopes { shown.insert(MapLayers.slopes.id) }
+        if showsRoutes { shown.insert(MapLayers.routes.id) }
+        if showsPistes { shown.insert(MapLayers.pistes.id) }
+        return shown
+    }
+
+    private var ownPosition: CLLocationCoordinate2D? { locationManager.location?.coordinate }
+
+    /// Go to the phone's position once, the first time there is one
+    private func findSelf() {
+        guard !hasFoundSelf, let ownPosition else { return }
+        hasFoundSelf = true
+        cameraMove = CameraMove(points: [ownPosition])
+    }
+
+    private func showEveryone() {
+        let points = group.people.values.map(\.coordinate) + [ownPosition].compactMap { $0 }
+        if !points.isEmpty { cameraMove = CameraMove(points: points) }
+    }
+
+    // MARK: - Pieces
+
+    private var statusButton: some View {
+        Button { isShowingStatus = true } label: {
+            HStack(spacing: 8) {
+                Circle().fill(cotClient.connectionState.colour).frame(width: 10, height: 10)
+                Text(cotClient.connectionState.label(isSharing: model.isSharing))
+                    .fontWeight(.semibold)
+                Text(group.people.isEmpty ? "Just you" : "\(group.people.count) others")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(.regularMaterial, in: Capsule())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("status")
+    }
+
+    private var mapButtons: some View {
+        VStack(spacing: 0) {
+            mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
+            Divider()
+            mapButton("location", "Show my position") {
+                if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
+            }
+            Divider()
+            mapButton("person.2", "Show everyone", action: showEveryone)
+        }
+        .frame(width: 48)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func mapButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 18)).frame(width: 48, height: 48)
+        }
+        .foregroundStyle(.primary)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        ForEach(group.alerts.values.sorted { $0.time < $1.time }) { alert in
+            Button {
+                selection = .person(alert.id)
+                if let coordinate = alert.coordinate { cameraMove = CameraMove(points: [coordinate]) }
+            } label: {
+                notice("SOS from \(alert.callsign). Tap to see where.", on: .red)
+            }
+        }
+        if let error = deepLinkHandler.enrollmentError {
+            notice(error, on: .orange)
+        }
+        if model.isSharing, let warning = locationManager.warning {
+            Button { LocationManager.openSettings() } label: { notice(warning, on: .orange) }
+        }
+    }
+
+    private func notice(_ text: String, on colour: Color) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(colour == .red ? .white : .black)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(colour, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// What the slope colours mean, and what they don't
+private struct SlopeLegend: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                ForEach(SlopeBand.all) { band in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color(UIColor(rgb: band.colour)))
+                            .frame(width: 12, height: 12)
+                        Text(band.name)
+                    }
+                }
+            }
+            Text("Steepness only, not a sign that a slope is safe.")
+                .foregroundStyle(.secondary)
+        }
+        .font(.caption)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+}

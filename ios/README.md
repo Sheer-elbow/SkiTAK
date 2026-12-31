@@ -5,15 +5,19 @@ in the same live group as people on iTAK and ATAK.
 
 What it does today:
 
+- **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
+  touring routes
+- **Your group**, live, including people on iTAK and ATAK, and any SOS they send
+- **Height and slope** of any point you tap, in France
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
 - **Guide dashboard** in a web view, for people with a guide login
 
-It does not show a map of its own yet, and it doesn't draw other people's
-positions. Those come next. Push-to-talk and alerts pushed from the server are
-not built either.
+Maps, heights and other people's positions need a signal for now. Weather,
+avalanche bulletins, saved areas, push-to-talk and alerts pushed from the
+server are not built yet.
 
 ## Put it on your iPhone
 
@@ -52,9 +56,17 @@ With a free Apple ID, Xcode has to reinstall the app every 7 days.
 |---|---|
 | `App/AppModel` | Ties location, connection and SOS together |
 | `DeepLink/` | Reads invite links, confirms the server, fetches the certificate |
+| `App/MapScreen` | The main screen: the map and everything on top of it |
+| `Map/` | Map sources (`MapLayers`), the MapLibre view, height and slope (`Terrain`) |
+| `Group/` | Reads other people's positions and SOS from the server's events |
 | `Location/` | GPS, which fixes to send (`SendPolicy`), CoT messages (`CoTBuilder`) |
 | `Network/CoTClient` | TLS connection to port 8089, reconnecting, sending in order |
 | `Network/EventQueue` | Unsent events, saved to disk; SOS first and never dropped |
+
+The map is drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native),
+which Xcode downloads the first time you open the project. Its layers match the
+web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
+together. Heights come straight from IGN, France's mapping agency, with no key.
 
 The server takes a connection's identity from its first event, so the client
 always sends a position (or a "no fix yet" event) before an SOS.
@@ -78,6 +90,9 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
 
 ## Known limits
 
+- Someone appears on the map when their phone next reports, which takes up to
+  30 seconds after you join.
+- Slope is averaged over 25 m, so short steep steps can be missed.
 - The offline queue keeps the latest 500 positions, about 8 minutes of fast
   skiing. Older ones are dropped.
 - If iOS or the user closes the app, sharing stops until it is opened again.

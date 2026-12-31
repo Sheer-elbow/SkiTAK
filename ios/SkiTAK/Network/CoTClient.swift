@@ -39,8 +39,8 @@ final class CoTClient: ObservableObject {
     /// An SOS, or the cancelling of one, is waiting to go
     @Published private(set) var isUrgentQueued = false
 
-    /// Called on the main thread with each CoT event the server sends
-    var onIncomingCoT: ((String) -> Void)?
+    /// Each CoT event the server sends, on the main thread
+    let incomingCoT = PassthroughSubject<String, Never>()
 
     private let defaults: UserDefaults
     private let events: EventQueue
@@ -301,7 +301,7 @@ final class CoTClient: ObservableObject {
         let marker = Data("</event>".utf8)
         while let end = receiveBuffer.range(of: marker)?.upperBound {
             if let xml = String(data: receiveBuffer[..<end], encoding: .utf8) {
-                DispatchQueue.main.async { self.onIncomingCoT?(xml) }
+                DispatchQueue.main.async { self.incomingCoT.send(xml) }
             }
             receiveBuffer = Data(receiveBuffer[end...])
         }
