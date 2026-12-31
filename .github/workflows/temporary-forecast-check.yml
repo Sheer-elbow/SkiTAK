@@ -1,0 +1,19 @@
+name: Temporary forecast check
+on:
+  push:
+    branches: [claude/project-thread-64uiun]
+permissions: {}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          B="https://api.open-meteo.com/v1/forecast?latitude=45.448&longitude=6.943&timezone=auto&forecast_hours=4"
+          q(){ echo "== $1"; curl -s -m 20 "$B&$1" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          print('error',d) if 'hourly' not in d else print(d['elevation'],d['latitude'],d['longitude'],{k:v for k,v in d['hourly'].items() if k!='time'})"; }
+          V="hourly=temperature_2m,freezing_level_height,temperature_850hPa,temperature_700hPa,geopotential_height_700hPa,geopotential_height_850hPa"
+          q "$V&elevation=2700"; q "$V&elevation=1900"; q "$V&elevation=nan"; q "$V"
+          for m in meteofrance_seamless icon_seamless ecmwf_ifs025 gfs_seamless; do q "$V&elevation=2700&models=$m"; done
