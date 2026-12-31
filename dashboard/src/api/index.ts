@@ -18,8 +18,22 @@ export async function login(username: string, password: string): Promise<string>
   })
   if (data.response?.errors?.length) throw new Error(data.response.errors[0])
   setCsrfToken(data.response?.csrf_token ?? null)
+  if (!isAdministrator(await request<Me>('/api/me'))) {
+    await logout()
+    throw new NotAdministratorError()
+  }
   return username
 }
+
+/** The account is fine, but it belongs to a phone. The server refuses it everything here. */
+export class NotAdministratorError extends Error {}
+
+interface Me {
+  username?: string
+  roles?: Array<{ name: string }>
+}
+
+const isAdministrator = (me: Me) => me.roles?.some((r) => r.name === 'administrator') ?? false
 
 export async function logout(): Promise<void> {
   try {
@@ -32,10 +46,8 @@ export async function logout(): Promise<void> {
 /** Restore an existing session cookie on page load. Returns the username or null. */
 export async function checkAuth(): Promise<string | null> {
   try {
-    const me = await request<{ username?: string; response?: { user?: { username?: string } } }>(
-      '/api/me',
-    )
-    return me.username ?? me.response?.user?.username ?? 'guide'
+    const me = await request<Me>('/api/me')
+    return isAdministrator(me) ? me.username ?? 'guide' : null
   } catch {
     return null
   }

@@ -103,6 +103,12 @@ def user_id(session, name):
     ).scalar_one()
 
 
+def make_administrator(app, session, name):
+    user = app.security.datastore.find_user(username=name)
+    user.roles = [app.security.datastore.find_or_create_role(name="administrator")]
+    session.commit()
+
+
 def test_people_see_their_teams_and_only_admins_see_everyone(session, people):
     assert sees(session) == {
         "Ann": {"Bob", "Ivy", "Boss"},
@@ -163,11 +169,7 @@ def test_deleting_a_team_or_an_admin_setting_takes_the_view_away(app, session, p
 
 
 def test_accounts_with_the_administrator_role_see_everyone(app, session, people):
-    from opentakserver.models.user import User
-
-    role = app.security.datastore.find_or_create_role(name="administrator")
-    session.query(User).filter_by(username="Zed").one().roles.append(role)
-    session.commit()
+    make_administrator(app, session, "Zed")
     visibility.sync_visibility(app)
     assert sees(session)["Zed"] == {"Ann", "Bob", "Cat", "Ivy", "Boss"}
 
@@ -276,11 +278,7 @@ def _token(app, name):
 
 
 def test_only_administrators_can_use_the_website(app, session, people, client):
-    from opentakserver.models.user import User
-
-    role = app.security.datastore.find_or_create_role(name="administrator")
-    session.query(User).filter_by(username="Boss").one().roles.append(role)
-    session.commit()
+    make_administrator(app, session, "Boss")
 
     checked = 0
     for rule in app.url_map.iter_rules():

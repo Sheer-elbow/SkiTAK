@@ -15,9 +15,12 @@ export const teamsApi = {
 
   delete: (id: string) => request(`${BASE}/${id}`, { method: 'DELETE' }),
 
-  /** Also moves the client out of any other team. */
-  addClient: (id: string, clientId: string) =>
-    request(`${BASE}/${id}/clients/${clientId}`, { method: 'PUT', body: '{}' }),
+  /** Add someone, or change whether they are an instructor. Their other teams stay as they are. */
+  putClient: (id: string, clientId: string, instructor: boolean) =>
+    request(`${BASE}/${id}/clients/${clientId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ instructor }),
+    }),
 
   removeClient: (id: string, clientId: string) =>
     request(`${BASE}/${id}/clients/${clientId}`, { method: 'DELETE' }),

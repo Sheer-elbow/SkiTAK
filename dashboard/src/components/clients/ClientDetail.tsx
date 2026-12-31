@@ -1,6 +1,6 @@
 import { SkierAccess } from './SkierAccess'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clientsApi, ClientRecord, SessionSummary } from '@/api/clients'
 import { ACTIVITY_LABELS } from '@/types'
 import { formatDistanceToNow, format } from 'date-fns'
@@ -75,6 +75,10 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
             )}
           </Section>
 
+          <Section title="Who they see">
+            <SeesEveryone client={data} />
+          </Section>
+
           <Section title="TAK Aware · Enrolment">
             <SkierAccess key={data.callsign} client={data} />
           </Section>
@@ -104,6 +108,39 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
           {deleting ? 'Removing…' : 'Remove client'}
         </button>
       </div>
+    </div>
+  )
+}
+
+function SeesEveryone({ client }: { client: ClientRecord }) {
+  const queryClient = useQueryClient()
+  const change = useMutation({
+    mutationFn: (sees_everyone: boolean) => clientsApi.update(client.id, { sees_everyone }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['client', client.id] }),
+        queryClient.invalidateQueries({ queryKey: ['clients'] }),
+      ]),
+  })
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={client.sees_everyone}
+          disabled={change.isPending}
+          onChange={(e) => change.mutate(e.target.checked)}
+        />
+        Admin: their phone sees everyone
+      </label>
+      <p className="text-xs text-gray-500">
+        {client.sees_everyone
+          ? 'Everyone can see and message them too.'
+          : 'They see only the people in their teams, and admins.'}
+      </p>
+      {change.isError && (
+        <p className="text-xs text-accent-red">That change did not save. Please try again.</p>
+      )}
     </div>
   )
 }

@@ -20,6 +20,7 @@ export interface ClientRecord {
   has_enrolled: boolean
   total_sessions: number
   total_distance_km: number
+  sees_everyone: boolean
   sessions?: SessionSummary[]
 }
 

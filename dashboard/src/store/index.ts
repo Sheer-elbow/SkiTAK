@@ -62,7 +62,8 @@ const STALE_THRESHOLD_MS = 5 * 60 * 1000  // 5 minutes
 
 /**
  * The team someone is shown in. Their team in the running session comes first,
- * then their lasting team, so people have a colour when no session is running.
+ * then their first lasting team, so people have a colour when no session is
+ * running. Someone in several teams still gets one colour.
  */
 function teamOf(
   client: Pick<Client, 'uid' | 'callsign'>,

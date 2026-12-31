@@ -18,8 +18,9 @@ export function TeamsPage() {
         <div>
           <h1 className="text-lg font-semibold">Teams</h1>
           <p className="text-sm text-gray-400 mt-1">
-            Teams stay here between sessions and colour people on the Live Map. You choose which
-            ones take part when you start a session.
+            People see and chat with others in their teams, on their phones. Someone can be in
+            several teams. Instructors see every team they look after. Only admins see everyone,
+            and you choose those on the Clients page.
           </p>
           {activeSession && (
             <p className="text-sm text-accent-amber mt-1">
@@ -37,7 +38,7 @@ export function TeamsPage() {
           <p className="text-sm text-gray-400">No teams yet. Create your first one above.</p>
         )}
         {teams.map((team) => (
-          <TeamCard key={team.id} team={team} teams={teams} clients={clients} />
+          <TeamCard key={team.id} team={team} clients={clients} />
         ))}
       </div>
     </div>
@@ -94,9 +95,8 @@ function NewTeam() {
   )
 }
 
-function TeamCard({ team, teams, clients }: {
+function TeamCard({ team, clients }: {
   team: SavedTeam
-  teams: SavedTeam[]
   clients: ClientRecord[]
 }) {
   const [editing, setEditing] = useState(false)
@@ -106,8 +106,6 @@ function TeamCard({ team, teams, clients }: {
   const change = useTeamChange()
 
   const others = clients.filter((c) => !team.clients.some((m) => m.id === c.id))
-  const currentTeam = (clientId: string) =>
-    teams.find((t) => t.clients.some((c) => c.id === clientId))
 
   function startEditing() {
     setName(team.name)
@@ -203,6 +201,16 @@ function TeamCard({ team, teams, clients }: {
               className="flex items-center gap-2 bg-surface border border-surface-border rounded-full pl-3 pr-2 py-1 text-xs"
             >
               {c.display_name}
+              <button
+                onClick={() => change.mutate(() => teamsApi.putClient(team.id, c.id, !c.instructor))}
+                disabled={change.isPending}
+                aria-pressed={c.instructor}
+                aria-label={`${c.display_name} is an instructor for ${team.name}`}
+                title={c.instructor ? 'Make them a team member' : 'Make them an instructor'}
+                className={c.instructor ? 'text-accent' : 'text-gray-500 hover:text-white'}
+              >
+                {c.instructor ? 'Instructor' : 'Member'}
+              </button>
               {c.tak_uids.length === 0 && <span className="text-accent-amber">no phone yet</span>}
               <button
                 onClick={() => change.mutate(() => teamsApi.removeClient(team.id, c.id))}
@@ -223,20 +231,17 @@ function TeamCard({ team, teams, clients }: {
           disabled={change.isPending}
           onChange={(e) => {
             const clientId = e.target.value
-            if (clientId) change.mutate(() => teamsApi.addClient(team.id, clientId))
+            if (clientId) change.mutate(() => teamsApi.putClient(team.id, clientId, false))
           }}
           aria-label={`Add someone to ${team.name}`}
           className="w-full bg-surface border border-surface-border rounded-md px-2 py-1.5 text-xs text-gray-300"
         >
           <option value="">Add someone…</option>
-          {others.map((c) => {
-            const from = currentTeam(c.id)
-            return (
-              <option key={c.id} value={c.id}>
-                {c.display_name} ({c.callsign}){from ? `, moves from ${from.name}` : ''}
-              </option>
-            )
-          })}
+          {others.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.display_name} ({c.callsign})
+            </option>
+          ))}
         </select>
       )}
       {clients.length === 0 && (

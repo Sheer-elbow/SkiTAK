@@ -54,7 +54,13 @@ export interface SavedTeam {
   id: string
   name: string
   color: TeamColor
-  clients: Array<{ id: string; display_name: string; callsign: string; tak_uids: string[] }>
+  clients: Array<{
+    id: string
+    display_name: string
+    callsign: string
+    tak_uids: string[]
+    instructor: boolean
+  }>
 }
 
 export interface EmergencyAlert {
