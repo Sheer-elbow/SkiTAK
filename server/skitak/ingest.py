@@ -9,6 +9,7 @@ null). A device belongs to a session if either
   - the guide added its client to the session. That covers phones enrolled by
     QR code, which never redeem an invite. They are matched by the OTS account
     the device signed in with, since people can rename themselves in the app.
+The guide's choice wins when both apply.
 """
 from __future__ import annotations
 
@@ -97,12 +98,12 @@ def resolve_active_membership(
         text("""
             SELECT m.session_id, m.team_id
             FROM (
-                SELECT it.session_id, it.team_id, it.used_at AS since
+                SELECT it.session_id, it.team_id, it.used_at, FALSE AS assigned
                 FROM skitak_invite_tokens it
                 WHERE it.callsign = :callsign
                   AND it.used_at IS NOT NULL
                 UNION ALL
-                SELECT sc.session_id, sc.team_id, NULL
+                SELECT sc.session_id, sc.team_id, NULL, TRUE
                 FROM skitak_session_clients sc
                 JOIN skitak_clients c ON c.id = sc.client_id
                 JOIN "user" u ON u.username = c.callsign
@@ -112,7 +113,7 @@ def resolve_active_membership(
             JOIN skitak_sessions s ON s.id = m.session_id
             WHERE s.started_at IS NOT NULL
               AND s.ended_at IS NULL
-            ORDER BY m.since DESC NULLS LAST, s.started_at DESC
+            ORDER BY m.assigned DESC, m.used_at DESC, s.started_at DESC
             LIMIT 1
         """),
         {"callsign": callsign, "tak_uid": tak_uid},
@@ -136,6 +137,18 @@ def ingest_position(
     session_id, team_id = membership
 
     if team_id is not None:
+        # The guide may have moved this person to another team in the session
+        db_session.execute(
+            text("""
+                DELETE FROM skitak_team_members tm
+                USING skitak_teams t
+                WHERE t.id = tm.team_id
+                  AND t.session_id = :session_id
+                  AND tm.tak_uid = :tak_uid
+                  AND tm.team_id <> :team_id
+            """),
+            {"session_id": session_id, "tak_uid": position["uid"], "team_id": team_id},
+        )
         db_session.execute(
             text("""
                 INSERT INTO skitak_team_members (team_id, tak_uid, callsign)

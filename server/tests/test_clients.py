@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import text
 
 from skitak.clients import _fetch_client, assign_clients, get_client, list_clients
+from skitak.enrollment import _consume_token, create_invite_token
 from skitak.groups import create_device_user
 from skitak.ingest import ingest_position
 from skitak.sessions import create_session, create_team, end_session, start_session
@@ -189,3 +190,24 @@ def test_ending_a_session_updates_the_clients_totals_once(app, devices):
     with app.test_request_context():
         history = get_client.__wrapped__(str(cid)).get_json()["sessions"]
     assert [float(s["distance_km"]) for s in history] == pytest.approx([1.11, 1.11], abs=0.01)
+
+
+def test_the_guides_choice_of_team_beats_a_redeemed_invite(app, devices):
+    cid = _client(devices, "Alpha")
+    _device(devices, create_device_user("Alpha"), "TAKAWARE", SEEN)
+    sid, blue = _running_session(devices)
+    red = uuid.UUID(create_team(devices, sid, "Red", "Red"))
+    token = create_invite_token(devices, sid, blue, "Blue", "Blue")
+    _consume_token(devices, token, "Alpha")
+
+    def teams():
+        return devices.execute(
+            text("SELECT team_id FROM skitak_team_members WHERE tak_uid = 'TAKAWARE'")
+        ).scalars().all()
+
+    ingest_position(devices, _position("TAKAWARE", "Alpha", 45.0, 0))
+    assert teams() == [blue]
+
+    _assign(app, sid, red, cid)
+    ingest_position(devices, _position("TAKAWARE", "Alpha", 45.0, 1))
+    assert teams() == [red]
