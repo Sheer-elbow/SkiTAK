@@ -1,12 +1,13 @@
 """Who sees and can message whom. These rules protect people's positions."""
 from __future__ import annotations
 
+import contextvars
 import uuid
 from types import SimpleNamespace
 
 import pika
 import pytest
-from flask import Flask, g
+from flask import Flask
 from sqlalchemy import text
 from tests_support import add_client, add_device, call, clean_accounts
 
@@ -274,14 +275,16 @@ def test_revoke_session_devices(app, session, people):
 
 def _ask(app, client, name, method, path):
     """The status `name` gets, or the status without signing in if None."""
-    # The session fixture holds one app context open, where Flask-Login would
-    # otherwise remember whoever asked first. On the server each request has its own.
-    g.pop("_login_user", None)
     headers = {}
     if name:
         user = app.security.datastore.find_user(username=name)
         headers["Authentication-Token"] = user.get_auth_token()
-    return client.open(path, method=method, json={}, headers=headers).status_code
+    # The session fixture holds one app context open, where whoever asked first
+    # would stay signed in. An empty context gives each request its own, as on
+    # the server.
+    return contextvars.Context().run(
+        lambda: client.open(path, method=method, json={}, headers=headers).status_code
+    )
 
 
 def test_only_administrators_can_use_the_website(app, session, people, client):
