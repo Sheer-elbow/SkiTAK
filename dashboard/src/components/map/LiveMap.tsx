@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
+import { escapeHtml } from '@/lib/html'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
@@ -136,7 +137,7 @@ export function LiveMap() {
           .setLngLat([lon, lat])
           .setPopup(
             new maplibregl.Popup({ offset: 25 }).setHTML(`
-              <div class="font-medium text-sm">${client.callsign}</div>
+              <div class="font-medium text-sm">${escapeHtml(client.callsign)}</div>
               ${client.speedMs != null ? `<div class="text-xs text-gray-400">${(client.speedMs * 3.6).toFixed(1)} km/h</div>` : ''}
               ${client.batteryPct != null ? `<div class="text-xs">🔋 ${client.batteryPct}%</div>` : ''}
               ${client.heartRateBpm != null ? `<div class="text-xs">♥ ${client.heartRateBpm} bpm</div>` : ''}
@@ -159,7 +160,7 @@ export function LiveMap() {
       new maplibregl.Marker({ element: el })
         .setLngLat([poi.location.lon, poi.location.lat])
         .setPopup(new maplibregl.Popup().setHTML(
-          `<strong>${poi.name}</strong>${poi.description ? `<p>${poi.description}</p>` : ''}`,
+          `<strong>${escapeHtml(poi.name)}</strong>${poi.description ? `<p>${escapeHtml(poi.description)}</p>` : ''}`,
         ))
         .addTo(map.current!)
     })
@@ -264,11 +265,11 @@ function createMarkerElement(callsign: string, color: string, selected: boolean,
   el.innerHTML = `
     <div style="background:${offline ? '#6b7280' : color};border:${selected ? '3px solid white' : '2px solid rgba(0,0,0,0.4)'}"
          class="w-10 h-10 rounded-full flex items-center justify-center shadow-lg text-white text-xs font-bold uppercase transition-transform group-hover:scale-110">
-      ${callsign.slice(0, 2)}
+      ${escapeHtml(callsign.slice(0, 2))}
     </div>
     <div class="mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium text-white shadow"
          style="background:rgba(0,0,0,0.65)">
-      ${callsign}
+      ${escapeHtml(callsign)}
     </div>
   `
   return el

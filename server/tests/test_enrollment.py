@@ -94,3 +94,31 @@ def test_cleanup_purges_old_tokens_and_p12(session):
     # p12 blob (private key material) must be wiped after the window
     stale_row = _get_token(session, stale_p12)
     assert stale_row["client_p12_data"] is None
+
+
+def test_reserved_callsigns_are_rejected():
+    from skitak.common import is_reserved_callsign
+
+    # Exact, case-insensitive, and with iTAK's leading space, are all reserved
+    for name in ("administrator", "Administrator", " administrator", "ADMINISTRATOR ",
+                 "opentakserver", "federation"):
+        assert is_reserved_callsign(name), name
+    # Ordinary callsigns are fine
+    for name in ("Gaz", "Skier1", "admin2", "administrators", "", None):
+        assert not is_reserved_callsign(name), name
+
+
+def test_enrollment_never_signs_a_reserved_callsign(session, tmp_path):
+    from flask import current_app
+
+    from skitak.enrollment import _enrollment_callsign
+
+    # _generate_callsign checks the CA's certs dir for name clashes
+    current_app.config["OTS_CA_FOLDER"] = str(tmp_path)
+
+    # A reserved preset must not become the certificate CN — a random name is
+    # issued instead, so no device can authenticate as a privileged account.
+    issued = _enrollment_callsign({"callsign": "administrator"})
+    assert issued.lower() != "administrator"
+    # A normal preset is used as-is
+    assert _enrollment_callsign({"callsign": "Skier1"}) == "Skier1"

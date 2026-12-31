@@ -45,7 +45,7 @@ from opentakserver.extensions import db, logger
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .common import safe_filename, valid_token
+from .common import is_reserved_callsign, safe_filename, valid_token
 
 bp = Blueprint("skitak_enrollment", __name__, url_prefix="/api/skitak/enroll")
 
@@ -357,9 +357,11 @@ def _config_pref(callsign: str, team_name: str, team_color: str, server_host: st
 
 
 def _enrollment_callsign(invite: dict[str, Any]) -> str:
-    """Preset callsign from the invite (roster clients) or a fresh random one."""
+    """Preset callsign from the invite (roster clients) or a fresh random one.
+    A reserved name never reaches a certificate: creation rejects it, and this
+    is the last gate before the CN is signed, so fall back to a random one."""
     preset = invite.get("callsign")
-    if preset and CALLSIGN_RE.match(preset):
+    if preset and CALLSIGN_RE.match(preset) and not is_reserved_callsign(preset):
         return preset
     return _generate_callsign()
 
