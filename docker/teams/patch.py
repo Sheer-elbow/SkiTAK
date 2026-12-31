@@ -1,6 +1,7 @@
-"""Make stock OpenTAKServer 1.8.4 keep each phone's messages private to it.
+"""Make stock OpenTAKServer 1.8.4 keep each phone's messages private to it, and
+pass on team chat and shared points as SkiTAK decides.
 
-See server/skitak/direct_messages.py for why.
+See server/skitak/direct_messages.py and sharing.py for why.
 """
 import re
 import sys
@@ -15,22 +16,28 @@ def swap(source, old, new):
 
 
 def patch_parser(source):
-    """Deliver direct messages only to phones the sender may reach."""
-    source = swap(source, "class CoTController:\n", """from types import SimpleNamespace  # noqa: E402
-
-from skitak.direct_messages import queues_to_message  # noqa: E402
+    """Let SkiTAK decide who gets chat, points and direct messages."""
+    source = swap(source, "class CoTController:\n", """from skitak.sharing import route, send  # noqa: E402
 
 
 class CoTController:
 """)
-    return swap(source, """            for destination in destinations:
-                # ATAK and WinTAK use callsign, iTAK uses uid
-""", """            with self.context:
-                queues = queues_to_message(db.session, user_id, [d.attrs for d in destinations])
-            for queue in queues:
-                destination = SimpleNamespace(attrs={"callsign": queue})
-                # ATAK and WinTAK use callsign, iTAK uses uid
+    source = swap(source, """        destinations = event.find_all("dest")
+        if destinations:
+""", """        with self.context:
+            deliveries = route(db.session, user_id, uid, event)
+        if deliveries is not None:
+            send(self.rabbit_channel, deliveries, self.context.app.config.get("OTS_RABBITMQ_TTL"))
+            return
+
+        destinations = event.find_all("dest")
+        if destinations:
 """)
+    # OTS fails on a longer message, and nobody would get it
+    source = swap(source, "geochat.remarks = remarks.text\n", "geochat.remarks = remarks.text[:255]\n")
+    # Removing a marker isn't the phone disconnecting
+    return swap(source, """if event.attrs["type"] == "t-x-d-d":""",
+                """if event.attrs["type"] == "t-x-d-d" and not event.find("__forcedelete"):""")
 
 
 def patch_handler(source):

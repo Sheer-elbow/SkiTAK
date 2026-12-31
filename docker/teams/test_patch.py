@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 from bs4 import BeautifulSoup
 from skitak.direct_messages import phone_queue
+from skitak.sharing import Delivery, send
 
 ROOT = Path(sys.argv.pop(1))
 
@@ -20,50 +21,43 @@ ROOT = Path(sys.argv.pop(1))
 def load(name, function, env):
     tree = ast.parse((ROOT / name).read_text())
     assert any(
-        isinstance(n, ast.ImportFrom) and n.module == "skitak.direct_messages" for n in tree.body
+        isinstance(n, ast.ImportFrom) and (n.module or "").startswith("skitak.") for n in tree.body
     ), "not patched"
     fn, = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function]
     exec(compile(ast.Module([fn], []), name, "exec"), env)
     return env[function]
 
 
-class DirectMessages(unittest.TestCase):
-    def route(self, dests, groups=("skitak-blue",)):
+class Routing(unittest.TestCase):
+    def route(self, deliveries):
+        parser = NS(context=nullcontext(), rabbit_channel=MagicMock())
+        parser.context.app = NS(config={"OTS_NODE_ID": "server", "OTS_RABBITMQ_TTL": "1"})
         db = MagicMock()
-        db.session.execute.return_value.all.return_value = [
-            (NS(group=NS(name=name)),) for name in groups
-        ]
-        self.asked = []
-
-        def queues_to_message(_, sender, dests):
-            self.asked.append((sender, dests))
-            return {"7.FRIEND"} if {"callsign": "Friend"} in dests else set()
-
-        route = load("cot_parser/cot_parser.py", "route_cot", dict(
-            db=db, json=json, pika=MagicMock(), GroupUser=MagicMock(), SimpleNamespace=NS,
-            queues_to_message=queues_to_message, Group=NS(IN="IN", OUT="OUT"),
+        db.session.execute.return_value.all.return_value = [(NS(group=NS(name="skitak-blue")),)]
+        decide = MagicMock(return_value=deliveries)
+        run = load("cot_parser/cot_parser.py", "route_cot", dict(
+            db=db, json=json, pika=MagicMock(), GroupUser=MagicMock(),
+            route=decide, send=send, Group=NS(IN="IN", OUT="OUT"),
         ))
-        context = nullcontext()
-        context.app = NS(config={"OTS_NODE_ID": "server", "OTS_RABBITMQ_TTL": "1"})
-        parser = NS(context=context, rabbit_channel=MagicMock())
-        event = BeautifulSoup(f"<event><detail>{dests}</detail></event>", "xml").find("event")
-        route(parser, event, "SENDER-UID", 42)
+        event = BeautifulSoup("<event><dest callsign='7.UID'/></event>", "xml").event
+        if deliveries is None:
+            event.dest.decompose()
+        run(parser, event, "SENDER-UID", 42)
+        decide.assert_called_once_with(db.session, 42, "SENDER-UID", event)
         return [
             (c.kwargs["exchange"], c.kwargs["routing_key"])
             for c in parser.rabbit_channel.basic_publish.call_args_list
         ]
 
-    def test_only_allowed_phones_get_a_direct_message(self):
-        sent = self.route('<dest callsign="Friend"/><dest uid="STRANGER"/>')
+    def test_skitak_decides_who_gets_a_message(self):
+        sent = self.route([Delivery("dms", ["7.FRIEND"], "<event/>", "SENDER-UID")])
         self.assertEqual(sent, [("dms", "7.FRIEND")])
-        self.assertEqual(self.asked, [(42, [{"callsign": "Friend"}, {"uid": "STRANGER"}])])
 
-    def test_a_refused_message_does_not_go_to_a_group_instead(self):
-        self.assertEqual(self.route('<dest callsign="Stranger"/>'), [])
+    def test_a_refused_message_goes_nowhere(self):
+        self.assertEqual(self.route([]), [])
 
-    def test_anything_without_a_dest_goes_to_the_senders_groups(self):
-        sent = self.route("", groups=("skitak-blue", "skitak-everyone"))
-        self.assertEqual(sent, [("groups", "skitak-blue.OUT"), ("groups", "skitak-everyone.OUT")])
+    def test_positions_go_to_the_senders_groups(self):
+        self.assertEqual(self.route(None), [("groups", "skitak-blue.OUT")])
 
 
 class PhoneQueues(unittest.TestCase):

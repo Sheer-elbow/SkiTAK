@@ -104,16 +104,6 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   general:       'General',
 }
 
-export interface ChatMessage {
-  id: string
-  fromUid: string
-  fromCallsign: string
-  toUid: string | null       // null = broadcast
-  body: string
-  location: Position | null  // geo-referenced messages
-  sentAt: Date
-}
-
 export interface POI {
   id: string
   name: string

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Geofence, PlannedRoute } from '@/api'
-import type { ChatMessage, Client, EmergencyAlert, POI, SavedTeam, Session } from '@/types'
+import type { Client, EmergencyAlert, POI, SavedTeam, Session } from '@/types'
 
 type AuthStatus = 'checking' | 'authenticated' | 'anonymous'
 
@@ -42,9 +42,9 @@ interface AppState {
   upsertAlert: (alert: EmergencyAlert) => void
   dismissAlert: (uid: string) => void
 
-  // Chat
-  messages: ChatMessage[]
-  addMessage: (msg: ChatMessage) => void
+  // A point being added to share: waiting for a click on the map, then where it was
+  newPoint: 'choosing' | { lat: number; lon: number } | null
+  setNewPoint: (point: AppState['newPoint']) => void
 
   // POIs
   pois: POI[]
@@ -142,12 +142,8 @@ export const useStore = create<AppState>((set) => ({
   dismissAlert: (uid) =>
     set((state) => ({ alerts: state.alerts.filter((a) => a.uid !== uid) })),
 
-  messages: [],
-  addMessage: (msg) =>
-    set((state) => ({
-      // Keep last 200 messages in memory
-      messages: [...state.messages.slice(-199), msg],
-    })),
+  newPoint: null,
+  setNewPoint: (newPoint) => set({ newPoint }),
 
   pois: [],
   addPoi: (poi) => set((state) => ({ pois: [...state.pois, poi] })),
