@@ -43,7 +43,7 @@ jobs:
       - name: Use the app
         run: |
           mkdir -p walkthrough
-          xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force walkthrough/walkthrough.mp4 &
+          xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "$RUNNER_TEMP/full.mov" &
           recorder=$!
           result=0
           TEST_RUNNER_SKITAK_INVITE="https://localhost:18443/join/simulated-invite-tignes" \
@@ -51,6 +51,9 @@ jobs:
             xcodebuild test-without-building -project ios/SkiTAK.xcodeproj -scheme Walkthrough \
             -destination "id=$DEVICE" CODE_SIGN_IDENTITY=- | tee test.log | tail -80 || result=1
           kill -INT "$recorder"; wait "$recorder" || true
+          # The recording is over 100 MB; this makes one that is easy to send
+          avconvert --source "$RUNNER_TEMP/full.mov" --output walkthrough/walkthrough.mp4 \
+            --preset PresetMediumQuality --replace || cp "$RUNNER_TEMP/full.mov" walkthrough/walkthrough.mov
           grep -qE "^Test Case .*testJoiningSharingAndSOS.* passed" test.log || result=1
           exit "$result"
       - name: What the server received

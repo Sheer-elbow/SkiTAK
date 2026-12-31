@@ -6,6 +6,7 @@ struct LayersSheet: View {
     @Binding var slopes: Bool
     @Binding var routes: Bool
     @Binding var pistes: Bool
+    let onGo: (SkiArea) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -35,6 +36,18 @@ struct LayersSheet: View {
                     Text("Show on the map")
                 } footer: {
                     Text("Maps need a signal for now. Areas you have looked at recently may still show without one.")
+                }
+                Section {
+                    ForEach(SkiArea.all) { area in
+                        Button(area.name) {
+                            onGo(area)
+                            dismiss()
+                        }
+                    }
+                } header: {
+                    Text("Go to")
+                } footer: {
+                    Text("Heights: © IGN and © Regione Piemonte (CC BY 4.0)")
                 }
             }
             .navigationTitle("Map layers")

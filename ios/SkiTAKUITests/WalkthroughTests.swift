@@ -39,7 +39,8 @@ final class WalkthroughTests: XCTestCase {
         picture("map-with-group")
 
         chooseLayers()
-        lookUpAPoint()
+        lookUpAPoint(named: "height-and-slope")
+        visitItaly()
 
         // Keeps sharing while another app, or none, is on screen
         XCUIDevice.shared.press(.home)
@@ -87,13 +88,26 @@ final class WalkthroughTests: XCTestCase {
         picture("french-map-with-slopes")
     }
 
-    private func lookUpAPoint() {
+    private func visitItaly() {
+        app.buttons["Map layers"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OpenTopoMap'")).firstMatch.tap()
+        let italy = app.buttons["Milky Way (Via Lattea)"]
+        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
+        italy.tap()
+        pause(8)
+        picture("milky-way")
+        lookUpAPoint(named: "milky-way-height-and-slope")
+        app.buttons["Show my position"].tap()
+        pause(3)
+    }
+
+    private func lookUpAPoint(named name: String) {
         app.otherElements["map"].firstMatch
-            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35)).tap()
-        // Either a height or the reason there isn't one: this part needs IGN
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
+        // Either a height or the reason there isn't one: this part needs their servers
         XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
         pause(5)
-        picture("height-and-slope")
+        picture(name)
         app.buttons["Close"].firstMatch.tap()
     }
 

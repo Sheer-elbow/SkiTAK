@@ -8,7 +8,7 @@ What it does today:
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
-- **Height and slope** of any point you tap, in France
+- **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
@@ -66,7 +66,13 @@ With a free Apple ID, Xcode has to reinstall the app every 7 days.
 The map is drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native),
 which Xcode downloads the first time you open the project. Its layers match the
 web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
-together. Heights come straight from IGN, France's mapping agency, with no key.
+together. Heights come straight from IGN, France's mapping agency, and from
+Regione Piemonte for Italy, with no key.
+
+Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
+from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard
+doesn't have it. Close to the border it overlaps the French layer, so colours
+there look stronger.
 
 The server takes a connection's identity from its first event, so the client
 always sends a position (or a "no fix yet" event) before an SOS.

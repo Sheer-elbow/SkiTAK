@@ -60,7 +60,9 @@ struct MapScreen: View {
         .sheet(isPresented: $isShowingLayers) {
             LayersSheet(
                 base: $base, slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
-            )
+            ) { area in
+                cameraMove = CameraMove(points: area.corners)
+            }
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $isShowingStatus) {
@@ -75,7 +77,7 @@ struct MapScreen: View {
 
     private var overlays: Set<String> {
         var shown: Set<String> = []
-        if showsSlopes { shown.insert(MapLayers.slopes.id) }
+        if showsSlopes { shown.formUnion([MapLayers.slopes.id, MapLayers.italianSlopes.id]) }
         if showsRoutes { shown.insert(MapLayers.routes.id) }
         if showsPistes { shown.insert(MapLayers.pistes.id) }
         return shown

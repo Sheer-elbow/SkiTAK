@@ -5,12 +5,42 @@ import XCTest
 final class MapTests: XCTestCase {
 
     func testStyleShowsOnlyTheChosenLayers() throws {
-        let json = MapLayers.styleJSON(base: "ign", overlays: ["slopes"])
+        let json = MapLayers.styleJSON(base: "ign", overlays: ["slopes", "slopes-italy"])
         let style = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let layers = try XCTUnwrap(style["layers"] as? [[String: Any]])
         let visible = layers.filter { ($0["layout"] as? [String: String])?["visibility"] == "visible" }
-        XCTAssertEqual(visible.compactMap { $0["id"] as? String }, ["ign", "slopes"])
+        XCTAssertEqual(visible.compactMap { $0["id"] as? String }, ["ign", "slopes", "slopes-italy"])
         XCTAssertEqual(layers.count, (style["sources"] as? [String: Any])?.count)
+    }
+
+    func testItalianSlopesAreInTheApp() throws {
+        XCTAssertNotNil(Bundle.main.url(forResource: "via-lattea-slopes", withExtension: "mbtiles"))
+        XCTAssertTrue(MapLayers.styleJSON(base: "topo", overlays: []).contains("mbtiles:"))
+    }
+
+    func testReadsPiedmontsReply() throws {
+        // A real reply, for a point near Sestriere
+        let reply = try XCTUnwrap(Data(base64Encoded: """
+        SUkqAAgAAAAUAAABAwABAAAAAwAAAAEBAwABAAAAAwAAAAIBAwABAAAAIAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAAB\
+        AAAArgEAABUBAwABAAAAAQAAABYBAwABAAAAAwAAABcBBAABAAAAJAAAABoBBQABAAAA/gAAABsBBQABAAAABgEAABwBAwABAAAA\
+        AQAAACgBAwABAAAAAgAAAFMBAwABAAAAAwAAAA6DDAADAAAADgEAAIKEDAAGAAAAJgEAAK+HAwAgAAAAVgEAALCHDAACAAAAlgEA\
+        ALGHAgAIAAAApgEAAIGkAgAEAAAALTk5AAAAAABIAAAAAQAAAEgAAAABAAAAAIA16dDLJD8AAEj/U3wdPwAAAAAAAAAAAAAAAAAA\
+        AAAAAAAAAAAAAAAAAAAAAAAA0IGXc2VwG0B4Wekgn3lGQAAAAAAAAAAAAQABAAAABwAABAAAAQACAAEEAAABAAEAAAgAAAEA5hAB\
+        CLGHBwAAAAYIAAABAI4jCQiwhwEAAQALCLCHAQAAAIhtdJYdpHJAAAAAQKZUWEFXR1MgODR8AKg67kTfse5EieHuRLn47UR7U+5E\
+        Z3XuRKu37URX5u1EyeztRA==
+        """))
+        let terrain = try PiedmontHeights.parse(reply)
+        XCTAssertEqual(terrain.height, 1906.6, accuracy: 0.1)
+        XCTAssertEqual(terrain.slope, 16.5, accuracy: 0.5)
+        XCTAssertEqual(terrain.facing, "south-west")
+
+        XCTAssertThrowsError(try PiedmontHeights.parse(Data("<?xml version='1.0'?>".utf8)))
+        XCTAssertThrowsError(try PiedmontHeights.parse(reply.prefix(440)))
+        var outside = reply
+        outside.replaceSubrange(outside.count - 4..<outside.count, with: [0, 0, 0xC6, 0xC2])  // -99
+        XCTAssertThrowsError(try PiedmontHeights.parse(outside)) {
+            XCTAssertEqual($0 as? TerrainError, .notCovered)
+        }
     }
 
     func testSlopeAndTheWayItFaces() {

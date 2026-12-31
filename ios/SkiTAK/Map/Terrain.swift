@@ -55,13 +55,13 @@ enum TerrainError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreachable: return "Couldn't get the height. This needs a signal for now."
-        case .notCovered:  return "No height data here. It covers France only."
+        case .notCovered:  return "No height data here. It covers France and Piedmont only."
         }
     }
 }
 
-/// Looks up heights from IGN's survey of France (RGE ALTI): free, no key, and
-/// limited to 5 requests a second, so one tap makes one request.
+/// Looks up heights from two free national surveys that need no key: IGN's
+/// for France (RGE ALTI, at most 5 requests a second) and Piedmont's.
 enum TerrainService {
 
     /// Half of 25 m, the grid the official slope map uses
@@ -70,17 +70,29 @@ enum TerrainService {
     static func lookUp(
         _ point: CLLocationCoordinate2D, session: URLSession = .shared
     ) async throws -> Terrain {
-        let data: Data
+        guard PiedmontHeights.mayCover(point) else {
+            return try parse(try await fetch(url(for: point), session))
+        }
+        // Near the border, ask both. IGN's data runs on into Italy but is
+        // coarser there; Piedmont's stops at the border.
+        async let french = fetch(url(for: point), session)
         do {
-            let (body, response) = try await session.data(from: url(for: point))
+            return try PiedmontHeights.parse(try await fetch(PiedmontHeights.url(for: point), session))
+        } catch let error where !(error is CancellationError) {
+            return try parse(try await french)
+        }
+    }
+
+    private static func fetch(_ url: URL, _ session: URLSession) async throws -> Data {
+        do {
+            let (body, response) = try await session.data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw TerrainError.unreachable }
-            data = body
+            return body
         } catch let error where (error as? URLError)?.code == .cancelled || error is CancellationError {
             throw CancellationError()
         } catch {
             throw TerrainError.unreachable
         }
-        return try parse(data)
     }
 
     static func url(for point: CLLocationCoordinate2D) -> URL {

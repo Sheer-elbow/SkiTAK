@@ -6,7 +6,9 @@ struct MapLayer: Identifiable, Equatable {
     let id: String
     let name: String
     let detail: String
-    let tiles: [String]
+    var tiles: [String] = []
+    /// An .mbtiles file in the app, instead of tiles from a server
+    var bundledFile: String?
     var minZoom = 0
     let maxZoom: Int
     let attribution: String
@@ -27,7 +29,7 @@ enum MapLayers {
     )
     static let ign = MapLayer(
         id: "ign", name: "IGN",
-        detail: "The French national map, with contours",
+        detail: "The French national map, with contours. Blank abroad",
         tiles: ignTiles("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"),
         maxZoom: 19, attribution: ignAttribution
     )
@@ -43,9 +45,17 @@ enum MapLayers {
 
     static let slopes = MapLayer(
         id: "slopes", name: "Slope angle",
-        detail: "Shades slopes steeper than 30° (France only)",
+        detail: "Shades slopes steeper than 30°. France and the Milky Way area",
         tiles: ignTiles("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN"),
         maxZoom: 16, attribution: ignAttribution, opacity: 0.5
+    )
+    /// The same for the Milky Way (Via Lattea) area, made by
+    /// ios/tools/italian-slopes.py. It is in the app, so it works offline.
+    static let italianSlopes = MapLayer(
+        id: "slopes-italy", name: slopes.name, detail: slopes.detail,
+        bundledFile: "via-lattea-slopes",
+        minZoom: 8, maxZoom: 15,
+        attribution: "Heights © Regione Piemonte (CC BY 4.0)", opacity: slopes.opacity
     )
     static let routes = MapLayer(
         id: "routes", name: "Ski touring",
@@ -62,7 +72,7 @@ enum MapLayers {
         attribution: "Pistes © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>, "
             + "<a href=\"https://www.opensnowmap.org\">OpenSnowMap</a> (CC-BY-SA)"
     )
-    static let overlays = [slopes, routes, pistes]
+    static let overlays = [slopes, italianSlopes, routes, pistes]
 
     // MARK: - Style
 
@@ -72,14 +82,20 @@ enum MapLayers {
         var sources: [String: Any] = [:]
         var layers: [[String: Any]] = []
         for layer in bases + overlays {
-            sources[layer.id] = [
+            var source: [String: Any] = [
                 "type": "raster",
-                "tiles": layer.tiles,
                 "tileSize": 256,
                 "minzoom": layer.minZoom,
                 "maxzoom": layer.maxZoom,
                 "attribution": layer.attribution,
-            ] as [String: Any]
+            ]
+            if let file = layer.bundledFile {
+                guard let path = Bundle.main.path(forResource: file, ofType: "mbtiles") else { continue }
+                source["url"] = "mbtiles://\(path)"
+            } else {
+                source["tiles"] = layer.tiles
+            }
+            sources[layer.id] = source
             layers.append([
                 "id": layer.id,
                 "type": "raster",
