@@ -19,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .access import admin_required
-from .common import parse_uuid, serialise
+from .common import is_reserved_callsign, parse_uuid, serialise
 from .enrollment import CALLSIGN_RE, TOKEN_TTL_HOURS, create_invite_token
 from .groups import deactivate_device_user
 
@@ -76,6 +76,10 @@ def create_client():
     if not CALLSIGN_RE.match(callsign):
         return jsonify({
             "error": "callsign must be 2-64 characters: letters, digits, '.' or '_'"
+        }), 400
+    if is_reserved_callsign(callsign):
+        return jsonify({
+            "error": "callsign is reserved for a server account — choose another"
         }), 400
 
     # Ensure callsign is unique — append a number if taken

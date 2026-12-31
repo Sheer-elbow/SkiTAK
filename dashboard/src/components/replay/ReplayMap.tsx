@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { ReplayTrackPoint } from '@/api'
 import { buildStyle } from '@/components/map/mapLayers'
+import { escapeHtml } from '@/lib/html'
 
 export interface ReplayTrack {
   uid: string
@@ -122,7 +123,7 @@ export function ReplayMap({
         el.innerHTML = `
           <div style="background:${track.color};border:2px solid white"
                class="w-7 h-7 rounded-full flex items-center justify-center shadow-lg text-white text-[10px] font-bold uppercase">
-            ${track.callsign.slice(0, 2)}
+            ${escapeHtml(track.callsign.slice(0, 2))}
           </div>`
         markers.current[track.uid] = new maplibregl.Marker({ element: el })
           .setLngLat([pos.lon, pos.lat])
