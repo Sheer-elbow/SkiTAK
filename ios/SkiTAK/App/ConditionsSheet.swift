@@ -105,7 +105,8 @@ private struct BulletinSection: View {
             Text("No bulletin to show. That doesn't mean the danger is low.").foregroundStyle(.orange)
         case .success(let feed)?:
             let bulletin = feed.content
-            timing(of: bulletin)
+            // Redrawn, so that it is seen to expire while the screen is open
+            TimelineView(.everyMinute) { timing(of: bulletin, at: $0.date) }
             if let savedAt = feed.savedAt { SavedNote(date: savedAt) }
             ForEach(Array(bulletin.dangerRatings.enumerated()), id: \.offset) { _, rating in
                 HStack(spacing: 12) {
@@ -136,9 +137,9 @@ private struct BulletinSection: View {
         }
     }
 
-    private func timing(of bulletin: Bulletin) -> some View {
+    private func timing(of bulletin: Bulletin, at now: Date) -> some View {
         let format = Date.FormatStyle(date: .omitted, time: .shortened).weekday(.abbreviated).day().month(.abbreviated)
-        let timing = bulletin.timing(at: Date())
+        let timing = bulletin.timing(at: now)
         return VStack(alignment: .leading, spacing: 2) {
             switch timing {
             case .current:  Text("Valid until \(bulletin.validTime.endTime.formatted(format))")

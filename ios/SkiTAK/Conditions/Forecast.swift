@@ -80,14 +80,18 @@ struct Forecast {
             timeZone: TimeZone(identifier: reply.timezone) ?? .current,
             steps: stride(from: 0, to: hourly.time.count, by: 3).map { start in
                 let hours = start..<min(start + 3, hourly.time.count)
-                let snow = hourly.snowfall[hours].compactMap { $0 }
+                // Part of the three hours would look like less snow or wind
+                func complete(_ values: [Double?]) -> [Double]? {
+                    let known = values[hours].compactMap { $0 }
+                    return known.count == hours.count ? known : nil
+                }
                 return Step(
                     time: hourly.time[start],
                     // Higher codes are worse weather
                     weatherCode: hourly.weather_code[hours].compactMap { $0 }.max(),
                     temperature: hourly.temperature_2m[start],
-                    gust: hourly.wind_gusts_10m[hours].compactMap { $0 }.max(),
-                    snow: snow.isEmpty ? nil : snow.reduce(0, +),
+                    gust: complete(hourly.wind_gusts_10m)?.max(),
+                    snow: complete(hourly.snowfall)?.reduce(0, +),
                     freezingLevel: hourly.freezing_level_height[start]
                 )
             },
