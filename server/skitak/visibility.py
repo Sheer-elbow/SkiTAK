@@ -29,6 +29,8 @@ import uuid
 from opentakserver.extensions import db, logger
 from sqlalchemy import text
 
+from .direct_messages import phone_queue
+
 GROUP_PREFIX = "skitak-"
 EVERYONE = f"{GROUP_PREFIX}everyone"
 NO_TEAM = f"{GROUP_PREFIX}no-team"
@@ -194,7 +196,7 @@ def _rebind_phones(app, user_ids: set[int] | None) -> None:
     """
     phones = db.session.execute(
         text("""
-            SELECT e.uid, COALESCE(e.last_status, '') <> 'Disconnected' AS connected,
+            SELECT e.user_id, e.uid, COALESCE(e.last_status, '') <> 'Disconnected' AS connected,
                    ARRAY(
                        SELECT g.name FROM groups_users gu JOIN groups g ON g.id = gu.group_id
                        WHERE gu.user_id = e.user_id AND gu.direction = 'OUT' AND gu.enabled
@@ -224,16 +226,17 @@ def _rebind_phones(app, user_ids: set[int] | None) -> None:
         )
     )
     try:
-        for uid, connected, readable in phones:
+        for user_id, uid, connected, readable in phones:
+            queue = phone_queue(user_id, uid)
             channel = connection.channel()
             try:
                 # Fails if the phone has no queue, which means nothing to update
-                channel.queue_declare(uid, passive=True)
+                channel.queue_declare(queue, passive=True)
                 for name in managed - set(readable):
-                    channel.queue_unbind(uid, exchange="groups", routing_key=f"{name}.OUT")
+                    channel.queue_unbind(queue, exchange="groups", routing_key=f"{name}.OUT")
                 if connected:
                     for name in managed & set(readable):
-                        channel.queue_bind(uid, exchange="groups", routing_key=f"{name}.OUT")
+                        channel.queue_bind(queue, exchange="groups", routing_key=f"{name}.OUT")
                 channel.close()
             except pika.exceptions.ChannelClosedByBroker as e:
                 if e.reply_code != 404:

@@ -1,30 +1,31 @@
 """
-Keeps direct messages inside teams.
+Keeps each phone's messages private to it.
 
-OTS delivers anything addressed to one person straight to their phone, without
-looking at groups. docker/teams/patch.py adds a call to may_message to OTS's
-cot_parser, so a phone reaches only people who can see it: its own teams and
-the admins, or everyone if it belongs to an admin.
+OTS names a phone's message queue after the ID and name the phone gives itself,
+and delivers direct messages by them without looking at groups. So a phone could
+take on someone else's and read their messages. docker/teams/patch.py makes OTS
+use these instead: a queue named after the account the phone signed in with, and
+direct messages only to people who can see the sender.
 """
 from __future__ import annotations
 
 from sqlalchemy import text
 
 
-def may_message(db_session, sender_id: int | None, dest: dict) -> bool:
-    """Whether a CoT <dest> may be delivered. `dest` is the tag's attributes."""
-    # The same choice cot_parser makes: callsign first, otherwise uid
-    column, address = "callsign", dest.get("callsign")
-    if not address:
-        column, address = "uid", dest.get("uid")
-    if not address:
-        return True  # addressed to a mission, which cot_parser handles itself
-    if sender_id is None:
-        return False
-    return bool(db_session.execute(
-        text(f"""
-            SELECT EXISTS (
-                SELECT 1 FROM euds e
+def phone_queue(user_id: int | None, uid: str) -> str:
+    """The RabbitMQ queue for one phone. The account comes from its certificate."""
+    return f"{user_id or ''}.{uid}"
+
+
+def queues_to_message(db_session, sender_id: int | None, dests: list[dict]) -> set[str]:
+    """The queues a message may go to. `dests` are its <dest> tags' attributes."""
+    queues: set[str] = set()
+    for dest in dests:
+        # As OTS does: callsign first, otherwise uid. Missions have neither.
+        column = "callsign" if dest.get("callsign") else "uid"
+        phones = db_session.execute(
+            text(f"""
+                SELECT e.user_id, e.uid FROM euds e
                 WHERE e.{column} = :address AND (
                     e.user_id = :sender OR EXISTS (
                         SELECT 1
@@ -36,7 +37,8 @@ def may_message(db_session, sender_id: int | None, dest: dict) -> bool:
                           AND writes.direction = 'IN' AND writes.enabled
                     )
                 )
-            )
-        """),
-        {"address": address, "sender": sender_id},
-    ).scalar())
+            """),
+            {"address": dest.get(column), "sender": sender_id},
+        )
+        queues.update(phone_queue(user_id, uid) for user_id, uid in phones)
+    return queues

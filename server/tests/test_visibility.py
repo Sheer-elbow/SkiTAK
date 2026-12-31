@@ -11,7 +11,7 @@ from sqlalchemy import text
 from tests_support import add_client, add_device, call, clean_accounts
 
 from skitak import api, teams, visibility
-from skitak.direct_messages import may_message
+from skitak.direct_messages import phone_queue, queues_to_message
 from skitak.enrollment import _consume_token, create_invite_token
 from skitak.groups import create_device_user, deactivate_device_user, revoke_session_devices
 from skitak.sessions import create_session, create_team, end_session, start_session
@@ -103,6 +103,10 @@ def user_id(session, name):
     ).scalar_one()
 
 
+def queue(session, name):
+    return phone_queue(user_id(session, name), f"{name}-uid")
+
+
 def make_administrator(app, session, name):
     user = app.security.datastore.find_user(username=name)
     user.roles = [app.security.datastore.find_or_create_role(name="administrator")]
@@ -135,15 +139,21 @@ def test_direct_messages_follow_the_same_rules(session, people):
     seen_by = sees(session)
     for sender in seen_by:
         for receiver in seen_by:
-            expected = sender == receiver or sender in seen_by[receiver]
+            allowed = sender == receiver or sender in seen_by[receiver]
+            expected = {queue(session, receiver)} if allowed else set()
             for dest in ({"callsign": receiver}, {"uid": f"{receiver}-uid"}):
-                assert may_message(session, user_id(session, sender), dest) is expected, (sender, dest)
+                sent = queues_to_message(session, user_id(session, sender), [dest])
+                assert sent == expected, (sender, dest)
     ann = user_id(session, "Ann")
-    assert may_message(session, ann, {"callsign": "Nobody"}) is False
-    assert may_message(session, None, {"callsign": "Ann"}) is False
-    # cot_parser delivers by callsign when both are given, so that is what counts
-    assert may_message(session, ann, {"callsign": "Cat", "uid": "Bob-uid"}) is False
-    assert may_message(session, ann, {"mission": "m"}) is True
+    assert queues_to_message(session, ann, [{"callsign": "Nobody"}, {"mission": "m"}]) == set()
+    assert queues_to_message(session, None, [{"callsign": "Ann"}]) == set()
+
+
+def test_copying_a_name_from_another_team_gets_none_of_its_messages(session, people):
+    session.execute(text("UPDATE euds SET callsign = 'Bob' WHERE uid = 'Cat-uid'"))
+    session.commit()
+    sent = queues_to_message(session, user_id(session, "Ann"), [{"callsign": "Bob"}])
+    assert sent == {queue(session, "Bob")}
 
 
 def test_someone_can_be_in_two_teams_and_leave_one(app, session, people):
@@ -219,25 +229,27 @@ def test_a_copied_session_team_shares_the_lasting_teams_group(app, session, peop
 
 
 def test_a_connected_phone_changes_team_at_once(app, session, people, rabbit):
+    ann = queue(session, "Ann")
     blue, red = (visibility.group_name_for_team(t) + ".OUT" for t in (people.blue, people.red))
     # As left by OTS when Ann connected before having a team, plus an unrelated binding
-    rabbit.queues["Ann-uid"] = {"__ANON__.OUT", blue, "other.OUT"}
+    rabbit.queues[ann] = {"__ANON__.OUT", blue, "other.OUT"}
     call(app, teams.remove_team_client, people.blue, people.ids["Ann"])
     call(app, teams.add_team_client, people.red, people.ids["Ann"])
     visibility.sync_visibility(app)
-    assert rabbit.queues == {"Ann-uid": {red, "other.OUT"}}
+    assert rabbit.queues == {ann: {red, "other.OUT"}}
 
 
 def test_a_change_made_while_rabbitmq_is_down_is_applied_later(app, session, people, rabbit):
+    ann = queue(session, "Ann")
     blue = visibility.group_name_for_team(people.blue) + ".OUT"
-    rabbit.queues["Ann-uid"] = {blue}
+    rabbit.queues[ann] = {blue}
     rabbit.down = True
     call(app, teams.remove_team_client, people.blue, people.ids["Ann"])
     visibility.try_sync_visibility(app)  # logs, doesn't raise
-    assert rabbit.queues["Ann-uid"] == {blue}
+    assert rabbit.queues[ann] == {blue}
     rabbit.down = False
     visibility.try_sync_visibility(app)
-    assert rabbit.queues["Ann-uid"] == {"skitak-no-team.OUT"}
+    assert rabbit.queues[ann] == {"skitak-no-team.OUT"}
 
 
 def test_a_group_switched_off_on_a_phone_comes_back(app, session, people):
