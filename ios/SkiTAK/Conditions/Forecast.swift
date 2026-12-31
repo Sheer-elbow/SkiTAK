@@ -26,7 +26,6 @@ struct Forecast {
         let gust: Double?
         /// Fallen in the period, in cm
         let snow: Double?
-        var freezingLevel: Double?
 
         var id: Date { time }
     }
@@ -41,7 +40,8 @@ struct Forecast {
             URLQueryItem(name: "latitude", value: text(point.latitude, 3)),
             URLQueryItem(name: "longitude", value: text(point.longitude, 3)),
             URLQueryItem(name: "elevation", value: text(point.height, 0)),
-            URLQueryItem(name: "hourly", value: "temperature_2m,wind_gusts_10m,snowfall,freezing_level_height,weather_code"),
+            // Not its freezing level, which contradicts its own temperatures over the Alps
+            URLQueryItem(name: "hourly", value: "temperature_2m,wind_gusts_10m,snowfall,weather_code"),
             URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min,wind_gusts_10m_max,snowfall_sum,weather_code"),
             URLQueryItem(name: "forecast_hours", value: "48"),
             URLQueryItem(name: "timezone", value: "auto"),
@@ -58,7 +58,7 @@ struct Forecast {
         }
         struct Hourly: Decodable {
             let time: [Date]
-            let temperature_2m, wind_gusts_10m, snowfall, freezing_level_height: [Double?]
+            let temperature_2m, wind_gusts_10m, snowfall: [Double?]
             let weather_code: [Int?]
         }
         struct Daily: Decodable {
@@ -70,7 +70,7 @@ struct Forecast {
         decoder.dateDecodingStrategy = .secondsSince1970
         let reply = try decoder.decode(Reply.self, from: data)
         let hourly = reply.hourly, daily = reply.daily
-        guard [hourly.temperature_2m, hourly.wind_gusts_10m, hourly.snowfall, hourly.freezing_level_height]
+        guard [hourly.temperature_2m, hourly.wind_gusts_10m, hourly.snowfall]
                 .allSatisfy({ $0.count == hourly.time.count }), hourly.weather_code.count == hourly.time.count,
               [daily.temperature_2m_max, daily.temperature_2m_min, daily.wind_gusts_10m_max, daily.snowfall_sum]
                 .allSatisfy({ $0.count == daily.time.count }), daily.weather_code.count == daily.time.count
@@ -91,8 +91,7 @@ struct Forecast {
                     weatherCode: hourly.weather_code[hours].compactMap { $0 }.max(),
                     temperature: hourly.temperature_2m[start],
                     gust: complete(hourly.wind_gusts_10m)?.max(),
-                    snow: complete(hourly.snowfall)?.reduce(0, +),
-                    freezingLevel: hourly.freezing_level_height[start]
+                    snow: complete(hourly.snowfall)?.reduce(0, +)
                 )
             },
             days: daily.time.indices.map { day in

@@ -50,7 +50,7 @@ final class ConditionsTests: XCTestCase {
         {"timezone": "Europe/Paris", "elevation": 2700,
          "hourly": {"time": [1798740000, 1798743600, 1798747200, 1798750800, 1798754400],
             "temperature_2m": [-8.4, -8.0, -7.5, -7.0, -7.0], "wind_gusts_10m": [40.3, 61.6, 55, 30, null],
-            "snowfall": [0.4, 0.7, 0, 0, null], "freezing_level_height": [900, 950, 980, null, null],
+            "snowfall": [0.4, 0.7, 0, 0, null],
             "weather_code": [3, 73, 3, null, null]},
          "daily": {"time": [1798671600], "temperature_2m_max": [-6.1], "temperature_2m_min": [-11.2],
             "wind_gusts_10m_max": [72], "snowfall_sum": [12.3], "weather_code": [75]}}

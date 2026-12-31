@@ -196,7 +196,6 @@ private struct ForecastSections: View {
     private func table(_ steps: [Forecast.Step], time: Date.FormatStyle, in zone: TimeZone) -> some View {
         var time = time
         time.timeZone = zone
-        let hasFreezingLevel = steps.contains { $0.freezingLevel != nil }
         return Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 10) {
             GridRow {
                 Text("").gridColumnAlignment(.leading)
@@ -204,7 +203,6 @@ private struct ForecastSections: View {
                 Text("°C")
                 Text("Gusts\nkm/h")
                 Text("Snow\ncm")
-                if hasFreezingLevel { Text("Freezing\nlevel, m") }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -217,7 +215,6 @@ private struct ForecastSections: View {
                     Text([step.lowest, step.temperature].compactMap { $0 }.map(whole).joined(separator: " to "))
                     Text(step.gust.map(whole) ?? "–")
                     Text(step.snow.map { $0 > 0 && $0 < 1 ? "<1" : whole($0) } ?? "–")
-                    if hasFreezingLevel { Text(step.freezingLevel.map(whole) ?? "–") }
                 }
             }
         }
@@ -236,7 +233,7 @@ private struct SavedNote: View {
     let date: Date
 
     var body: some View {
-        Text("No signal. This copy was saved \(date.formatted(date: .abbreviated, time: .shortened)).")
+        Text("Couldn't update. This copy was saved \(date.formatted(date: .abbreviated, time: .shortened)).")
             .font(.footnote)
             .foregroundStyle(.orange)
     }
