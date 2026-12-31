@@ -149,11 +149,15 @@ def test_direct_messages_follow_the_same_rules(session, people):
     assert queues_to_message(session, None, [{"callsign": "Ann"}]) == set()
 
 
-def test_copying_a_name_from_another_team_gets_none_of_its_messages(session, people):
-    session.execute(text("UPDATE euds SET callsign = 'Bob' WHERE uid = 'Cat-uid'"))
+def test_copying_a_phones_id_gets_none_of_its_messages(session, people):
+    # OTS gives the record to whichever account last connected with that ID
+    session.execute(
+        text("UPDATE euds SET user_id = :cat WHERE uid = 'Bob-uid'"),
+        {"cat": user_id(session, "Cat")},
+    )
     session.commit()
-    sent = queues_to_message(session, user_id(session, "Ann"), [{"callsign": "Bob"}])
-    assert sent == {queue(session, "Bob")}
+    for dest in ({"callsign": "Bob"}, {"uid": "Bob-uid"}):
+        assert queues_to_message(session, user_id(session, "Ann"), [dest]) == set()
 
 
 def test_someone_can_be_in_two_teams_and_leave_one(app, session, people):
