@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pika
 import pytest
-from flask import Flask
+from flask import Flask, g
 from sqlalchemy import text
 from tests_support import add_client, add_device, call, clean_accounts
 
@@ -272,15 +272,21 @@ def test_revoke_session_devices(app, session, people):
 
 # ── The website ───────────────────────────────────────────────────────────
 
-def _token(app, name):
-    with app.test_request_context():
-        return app.security.datastore.find_user(username=name).get_auth_token()
+def _ask(app, client, name, method, path):
+    """The status `name` gets, or the status without signing in if None."""
+    # The session fixture holds one app context open, where Flask-Login would
+    # otherwise remember whoever asked first. On the server each request has its own.
+    g.pop("_login_user", None)
+    headers = {}
+    if name:
+        user = app.security.datastore.find_user(username=name)
+        headers["Authentication-Token"] = user.get_auth_token()
+    return client.open(path, method=method, json={}, headers=headers).status_code
 
 
 def test_only_administrators_can_use_the_website(app, session, people, client):
     make_administrator(app, session, "Boss")
-
-    checked = 0
+    refused, admitted = set(), set()
     for rule in app.url_map.iter_rules():
         if not rule.rule.startswith("/api/skitak/") or "/enroll/" in rule.rule:
             continue
@@ -290,15 +296,17 @@ def test_only_administrators_can_use_the_website(app, session, people, client):
         for arg in rule.arguments:
             path = path.replace(f"<{arg}>", str(uuid.uuid4()))
         for method in rule.methods - {"HEAD", "OPTIONS"}:
+            page = f"{method} {rule.rule}"
             for name in ("Ann", "Ivy"):  # an instructor is not an administrator
-                resp = client.open(path, method=method, json={},
-                                   headers={"Authentication-Token": _token(app, name)})
-                assert resp.status_code == 403, f"{method} {path} let {name} in"
-            checked += 1
-    assert checked > 20
-    resp = client.get("/api/skitak/teams", headers={"Authentication-Token": _token(app, "Boss")})
-    assert resp.status_code == 200
-    assert {t["name"] for t in resp.get_json()["teams"]} == {"Blue", "Red"}
+                assert _ask(app, client, name, method, path) == 403, f"{page} let {name} in"
+            assert _ask(app, client, None, method, path) in (302, 401), f"{page} is open"
+            refused.add(page)
+            if method == "GET":
+                assert _ask(app, client, "Boss", method, path) in (200, 404), page
+                admitted.add(page)
+    assert len(refused) > 20
+    assert {"GET /api/skitak/teams", "GET /api/skitak/clients"} <= admitted
+    assert _ask(app, client, "Boss", "GET", "/api/skitak/teams") == 200
 
 
 def test_locking_the_ots_api_leaves_sign_in_and_health_open(monkeypatch):
