@@ -10,10 +10,12 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18089  normal
     18090  drops its first connection, then normal
     18091  certificate from a CA the phone doesn't know
+    18443  the invite page's enrolment reply, over HTTPS, for any token
 
 Each event received is acknowledged with one naming who sent what.
 """
 import base64
+import http.server
 import json
 import socketserver
 import ssl
@@ -101,6 +103,28 @@ class Server(socketserver.ThreadingTCPServer):
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
 
 
+class Enrolment(http.server.BaseHTTPRequestHandler):
+    payload = b""
+
+    def do_GET(self):
+        found = self.path.startswith("/api/skitak/enroll/")
+        body = self.payload if found else b""
+        self.send_response(200 if found else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def enrolment_server(ca, payload):
+    Enrolment.payload = payload
+    server = http.server.ThreadingHTTPServer(("localhost", 18443), Enrolment)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(ca / "localhost.pem", ca / "localhost.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    return server
+
+
 def main():
     folder = Path(sys.argv[1])
     ca, stranger = folder / "ca", folder / "stranger"
@@ -115,7 +139,7 @@ def main():
             "-name", CALLSIGN, "-passout", f"pass:{PASSWORD}")
 
     servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca)]
-    (folder / "payload.json").write_text(json.dumps({
+    payload = json.dumps({
         "callsign": CALLSIGN,
         "teamName": "Family",
         "teamColor": "Orange",
@@ -125,7 +149,9 @@ def main():
         "caCertBase64": base64.b64encode((ca / "ca.pem").read_bytes()).decode(),
         "clientP12Base64": base64.b64encode(p12.read_bytes()).decode(),
         "p12Passphrase": PASSWORD,
-    }))
+    })
+    servers.append(enrolment_server(ca, payload.encode()))
+    (folder / "payload.json").write_text(payload)
 
     for server in servers[1:]:
         threading.Thread(target=server.serve_forever, daemon=True).start()

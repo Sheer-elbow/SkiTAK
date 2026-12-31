@@ -71,6 +71,9 @@ TEST_RUNNER_SKITAK_TEST_PAYLOAD=/tmp/skitak-test/payload.json \
   -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
+Changes to the app also get a recorded walkthrough in the simulator: look for
+**walkthrough** under Artifacts on the "iPhone app walkthrough" run.
+
 Locked-screen tracking and battery use can only be checked on a real iPhone.
 
 ## Known limits

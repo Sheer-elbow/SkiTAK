@@ -1,0 +1,63 @@
+name: iPhone app walkthrough
+
+# Records the app being used in the simulator whenever it changes. The video
+# and pictures are under "Artifacts" on the run's page.
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-walkthrough.yml"
+
+jobs:
+  walkthrough:
+    name: iPhone app — recorded walkthrough
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Start a simulated iPhone on the slopes above Tignes
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c "
+          import json, re, sys
+          runtimes = json.load(sys.stdin)['devices']
+          print([d['udid'] for name in sorted(runtimes) if 'iOS' in name
+                 for d in runtimes[name] if re.fullmatch(r'iPhone \d+', d['name'])][-1])")
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" \
+            nohup python3 ios/test-server.py "$RUNNER_TEMP/server" > received.xml 2> server.log &
+          xcrun simctl bootstatus "$device" -b
+          [ -f "$RUNNER_TEMP/server/payload.json" ] || { cat server.log; exit 1; }
+          xcrun simctl keychain "$device" add-root-cert "$RUNNER_TEMP/server/ca/ca.pem"
+          xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl ui "$device" appearance dark
+          xcrun simctl location "$device" start --speed=8 --interval=1 \
+            45.4520,6.9010 45.4560,6.9040 45.4600,6.9055 45.4640,6.9060 45.4680,6.9058
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project ios/SkiTAK.xcodeproj -scheme Walkthrough \
+            -destination "id=$DEVICE" CODE_SIGN_IDENTITY=- -quiet
+      - name: Use the app
+        run: |
+          mkdir -p walkthrough
+          xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force walkthrough/walkthrough.mp4 &
+          recorder=$!
+          result=0
+          TEST_RUNNER_SKITAK_INVITE="https://localhost:18443/join/simulated-invite-tignes" \
+          TEST_RUNNER_SKITAK_PICTURES="$PWD/walkthrough" \
+            xcodebuild test-without-building -project ios/SkiTAK.xcodeproj -scheme Walkthrough \
+            -destination "id=$DEVICE" CODE_SIGN_IDENTITY=- | tee test.log | tail -80 || result=1
+          kill -INT "$recorder"; wait "$recorder" || true
+          grep -qE "^Test Case .*testJoiningSharingAndSOS.* passed" test.log || result=1
+          exit "$result"
+      - name: What the server received
+        if: always()
+        run: cp received.xml walkthrough/ && cat received.xml server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walkthrough
+          path: walkthrough

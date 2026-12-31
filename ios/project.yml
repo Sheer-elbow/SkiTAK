@@ -41,7 +41,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.skitak.app.tests
         GENERATE_INFOPLIST_FILE: true
 
+  SkiTAKUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SkiTAKUITests
+    dependencies:
+      - target: SkiTAK
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.skitak.app.uitests
+        GENERATE_INFOPLIST_FILE: true
+
 schemes:
+  Walkthrough:
+    build:
+      targets:
+        SkiTAK: all
+        SkiTAKUITests: [test]
+    test:
+      targets: [SkiTAKUITests]
   SkiTAK:
     build:
       targets:
