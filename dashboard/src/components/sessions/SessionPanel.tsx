@@ -9,7 +9,6 @@ import {
   createTeam,
   deleteGeofence,
   deleteSessionRoute,
-  endSession,
   getGeofences,
   getInviteLink,
   getSessionRoute,
@@ -17,6 +16,7 @@ import {
   uploadRoute,
 } from '@/api'
 import { clientsApi } from '@/api/clients'
+import { EndSessionButton } from '@/components/sessions/EndSessionButton'
 import { ColorPicker } from '@/components/ColorPicker'
 import { useSavedTeams } from '@/hooks/useTeams'
 import { useStore } from '@/store'
@@ -32,7 +32,7 @@ export function SessionPanel() {
     return <CreateSessionForm onCreated={setActiveSession} guideUid={currentUser ?? 'guide'} />
   }
 
-  return <ActiveSessionView session={activeSession} onEnd={() => setActiveSession(null)} />
+  return <ActiveSessionView session={activeSession} />
 }
 
 function CreateSessionForm({
@@ -152,12 +152,11 @@ function CreateSessionForm({
   )
 }
 
-function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => void }) {
+function ActiveSessionView({ session }: { session: Session }) {
   const [newTeamName, setNewTeamName] = useState('')
   const [newTeamColor, setNewTeamColor] = useState<TeamColor>('Cyan')
   const [localTeams, setLocalTeams] = useState<Team[]>([])
   const [invite, setInvite] = useState<{ url: string; teamName: string } | null>(null)
-  const [ending, setEnding] = useState(false)
   const queryClient = useQueryClient()
 
   // Server-known teams (with live membership) + any just added locally
@@ -208,39 +207,17 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
     await navigator.clipboard.writeText(invite_url).catch(() => {})
   }
 
-  async function handleEnd() {
-    setEnding(true)
-    try {
-      const { revoked_devices } = await endSession(session.id)
-      if (revoked_devices.length > 0) {
-        // Devices are deactivated on session end so ex-clients lose access
-        console.info(`Revoked device access: ${revoked_devices.join(', ')}`)
-      }
-      queryClient.invalidateQueries({ queryKey: ['running-session'] })
-      onEnd()
-    } finally {
-      setEnding(false)
-    }
-  }
-
   return (
-    <div className="px-4 py-4 space-y-4 overflow-y-auto h-full">
+    <div className="px-4 py-4 space-y-4">
       {/* Session header */}
-      <div className="flex items-start justify-between">
-        <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h3 className="font-semibold text-sm">{session.name}</h3>
           <p className="text-xs text-gray-400 mt-0.5">
             {ACTIVITY_LABELS[session.activityType] ?? session.activityType}
           </p>
         </div>
-        <button
-          onClick={handleEnd}
-          disabled={ending}
-          className="text-xs text-accent-red hover:text-red-300 font-medium disabled:opacity-50"
-          title="Ends the session and revokes client device access"
-        >
-          {ending ? 'Ending…' : 'End'}
-        </button>
+        <EndSessionButton session={session} />
       </div>
 
       {/* Teams */}

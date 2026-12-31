@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { getSessions } from '@/api'
+import { EndSessionButton } from '@/components/sessions/EndSessionButton'
 import { ACTIVITY_LABELS, TEAM_COLORS, type TeamColor } from '@/types'
 
 export function SessionsPage() {
   const { data: sessions, isLoading } = useQuery({
     queryKey: ['sessions'],
     queryFn: getSessions,
-    refetchOnMount: 'always', // sessions start and end on the Live Map
+    refetchOnMount: 'always', // sessions start on the Live Map
   })
 
   if (isLoading) {
@@ -34,10 +35,10 @@ export function SessionsPage() {
       {sessions.map((s) => {
         const running = s.startedAt && !s.endedAt
         return (
+          <div key={s.id} className="flex flex-col sm:flex-row gap-2">
           <Link
-            key={s.id}
             to={`/sessions/${s.id}`}
-            className="block bg-surface-raised border border-surface-border rounded-xl px-4 py-3 hover:border-accent/50 transition-colors"
+            className="flex-1 min-w-0 bg-surface-raised border border-surface-border rounded-xl px-4 py-3 hover:border-accent/50 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -67,6 +68,8 @@ export function SessionsPage() {
               </div>
             </div>
           </Link>
+          {running && <EndSessionButton session={s} />}
+          </div>
         )
       })}
     </div>

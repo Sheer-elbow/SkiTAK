@@ -24,7 +24,7 @@ export function ClientList() {
   }
 
   return (
-    <div className="divide-y divide-surface-border overflow-y-auto h-full">
+    <div className="divide-y divide-surface-border">
       {sorted.map((client) => {
         const teamColor = TEAM_COLORS[client.teamColor]
         const isSelected = client.uid === selectedUid
