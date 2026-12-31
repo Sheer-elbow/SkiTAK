@@ -107,6 +107,24 @@ CREATE TABLE IF NOT EXISTS skitak_session_clients (
     PRIMARY KEY (session_id, client_id)
 );
 
+-- Lasting teams — kept outside sessions and copied into one when it starts.
+-- (skitak_teams above holds the teams inside each session.)
+CREATE TABLE IF NOT EXISTS skitak_saved_teams (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name         TEXT NOT NULL,
+    color        TEXT NOT NULL DEFAULT 'Cyan',
+    created_at   TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- The primary key keeps each client in at most one lasting team
+CREATE TABLE IF NOT EXISTS skitak_saved_team_clients (
+    client_id    UUID PRIMARY KEY REFERENCES skitak_clients(id) ON DELETE CASCADE,
+    team_id      UUID NOT NULL REFERENCES skitak_saved_teams(id) ON DELETE CASCADE,
+    added_at     TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_team_clients_team ON skitak_saved_team_clients (team_id);
+
 -- Planned routes — guide uploads a GPX, clients see it on their map
 CREATE TABLE IF NOT EXISTS skitak_routes (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LiveMap } from '@/components/map/LiveMap'
 import { ClientList } from '@/components/sidebar/ClientList'
 import { ChatPanel } from '@/components/chat/ChatPanel'
@@ -9,7 +10,9 @@ import clsx from 'clsx'
 type Tab = 'clients' | 'chat' | 'session'
 
 export function LiveMapPage() {
-  const [tab, setTab] = useState<Tab>('clients')
+  // The Sessions page links here with ?tab=session
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'session' ? 'session' : 'clients')
   const clients = useStore((s) => s.clients)
   const onlineCount = Object.values(clients).filter((c) => c.isOnline).length
 

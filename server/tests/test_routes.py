@@ -7,6 +7,8 @@ def test_plugin_registers_expected_routes(app):
     assert "/api/skitak/sessions" in rules
     assert "/api/skitak/sessions/<session_id>/teams/<team_id>/invite" in rules
     assert "/api/skitak/clients" in rules
+    assert "/api/skitak/teams" in rules
+    assert "/api/skitak/teams/<team_id>/clients/<client_id>" in rules
     assert "/api/skitak/enroll/<token>" in rules
     assert "/api/skitak/enroll/<token>/package" in rules
     assert "/join/<token>" in rules
@@ -45,6 +47,8 @@ def test_guide_endpoints_require_auth(client):
         ("POST", "/api/skitak/sessions"),
         ("GET",  "/api/skitak/clients"),
         ("POST", "/api/skitak/clients"),
+        ("GET",  "/api/skitak/teams"),
+        ("POST", "/api/skitak/teams"),
     ]:
         resp = client.open(path, method=method, json={})
         assert resp.status_code in (302, 401, 403), f"{method} {path} returned {resp.status_code}"

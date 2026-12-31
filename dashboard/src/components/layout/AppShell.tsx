@@ -1,11 +1,13 @@
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { logout } from '@/api'
 import { useOtsSocket } from '@/hooks/useOtsSocket'
+import { useTeamsSync } from '@/hooks/useTeams'
 import { useStore } from '@/store'
 import clsx from 'clsx'
 
 export function AppShell() {
   useOtsSocket()
+  useTeamsSync()
 
   const clients = useStore((s) => s.clients)
   const activeSession = useStore((s) => s.activeSession)
@@ -29,6 +31,7 @@ export function AppShell() {
 
         <NavLink to="/"         label="Live Map" active={location.pathname === '/'} />
         <NavLink to="/clients"  label="Clients"  active={location.pathname === '/clients'} />
+        <NavLink to="/teams"    label="Teams"    active={location.pathname === '/teams'} />
         <NavLink to="/sessions" label="Sessions" active={location.pathname.startsWith('/sessions')} />
 
         <div className="ml-auto flex items-center gap-2">

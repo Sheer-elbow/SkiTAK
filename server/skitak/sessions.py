@@ -77,10 +77,24 @@ def list_sessions(db: Session, limit: int = 50) -> list[dict[str, Any]]:
             members_by_team.setdefault(m["team_id"], []).append(
                 {"tak_uid": m["tak_uid"], "callsign": m["callsign"]}
             )
+        # Who the guide put in each team, whether or not their phone has reported
+        assigned: dict[Any, list[str]] = {}
+        for team_id, display_name in db.execute(
+            text("""
+                SELECT sc.team_id, c.display_name
+                FROM skitak_session_clients sc
+                JOIN skitak_clients c ON c.id = sc.client_id
+                WHERE sc.session_id = ANY(:session_ids)
+                ORDER BY c.display_name
+            """),
+            {"session_ids": session_ids},
+        ):
+            assigned.setdefault(team_id, []).append(display_name)
         by_session: dict[Any, list[dict[str, Any]]] = {}
         for t in teams:
             team = dict(t)
             team["members"] = members_by_team.get(t["id"], [])
+            team["assigned"] = assigned.get(t["id"], [])
             by_session.setdefault(t["session_id"], []).append(team)
         for s in sessions:
             s["teams"] = by_session.get(s["id"], [])

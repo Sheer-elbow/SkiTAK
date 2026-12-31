@@ -11,6 +11,7 @@ OTS discovers this class via the `opentakserver.plugin` entry point group
 The blueprint tree gives us:
   /api/skitak/...   sessions, teams, tracks (authenticated)
   /api/skitak/clients/...  client roster (authenticated)
+  /api/skitak/teams/...  lasting teams (authenticated)
   /api/skitak/enroll/<token>...  token-gated enrollment (anonymous by design)
   /join/<token>     invite landing page (anonymous)
 """
@@ -160,10 +161,12 @@ def _build_blueprint() -> Blueprint:
     from .clients import bp as clients_bp
     from .enrollment import bp as enrollment_bp
     from .join import bp as join_bp
+    from .teams import bp as teams_bp
 
     parent = Blueprint("skitak_plugin", __name__)
     parent.register_blueprint(api_bp)
     parent.register_blueprint(clients_bp)
     parent.register_blueprint(enrollment_bp)
     parent.register_blueprint(join_bp)
+    parent.register_blueprint(teams_bp)
     return parent

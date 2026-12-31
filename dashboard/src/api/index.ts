@@ -49,6 +49,7 @@ interface ApiTeam {
   name: string
   color: string
   members?: Array<{ tak_uid: string; callsign: string }>
+  assigned?: string[]
 }
 
 interface ApiSession {
@@ -69,6 +70,7 @@ function toTeam(t: ApiTeam): Team {
     name: t.name,
     color: (t.color as Team['color']) ?? 'Cyan',
     members: t.members ?? [],
+    assigned: t.assigned ?? [],
   }
 }
 
@@ -100,6 +102,7 @@ export function createSession(body: {
   name: string
   activity_type: string
   guide_uid: string
+  saved_team_ids?: string[]
 }) {
   return request<{ session_id: string }>('/api/skitak/sessions', {
     method: 'POST',
@@ -251,6 +254,14 @@ export function createTeam(sessionId: string, name: string, color: string) {
   return request<{ team_id: string }>(`/api/skitak/sessions/${sessionId}/teams`, {
     method: 'POST',
     body: JSON.stringify({ name, color }),
+  })
+}
+
+/** Copy a lasting team and its people into a session. */
+export function addSavedTeam(sessionId: string, savedTeamId: string) {
+  return request<{ team_id: string }>(`/api/skitak/sessions/${sessionId}/teams`, {
+    method: 'POST',
+    body: JSON.stringify({ saved_team_id: savedTeamId }),
   })
 }
 

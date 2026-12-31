@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
 import {
+  addSavedTeam,
   createGeofence,
   createSession,
   createTeam,
@@ -10,12 +12,13 @@ import {
   endSession,
   getGeofences,
   getInviteLink,
-  getRunningSession,
   getSessionRoute,
   startSession,
   uploadRoute,
 } from '@/api'
 import { clientsApi } from '@/api/clients'
+import { ColorPicker } from '@/components/ColorPicker'
+import { useSavedTeams } from '@/hooks/useTeams'
 import { useStore } from '@/store'
 import { ACTIVITY_LABELS, TEAM_COLORS, type Session, type Team, type TeamColor } from '@/types'
 import clsx from 'clsx'
@@ -24,17 +27,6 @@ export function SessionPanel() {
   const activeSession = useStore((s) => s.activeSession)
   const setActiveSession = useStore((s) => s.setActiveSession)
   const currentUser = useStore((s) => s.currentUser)
-
-  // Adopt the running session on load (page refresh, second device) and keep
-  // its team membership fresh — members appear as clients enroll and move.
-  const { data: runningSession } = useQuery({
-    queryKey: ['running-session'],
-    queryFn: getRunningSession,
-    refetchInterval: 15_000,
-  })
-  useEffect(() => {
-    if (runningSession !== undefined) setActiveSession(runningSession)
-  }, [runningSession])
 
   if (!activeSession) {
     return <CreateSessionForm onCreated={setActiveSession} guideUid={currentUser ?? 'guide'} />
@@ -53,17 +45,24 @@ function CreateSessionForm({
   const [name, setName] = useState('')
   const [activity, setActivity] = useState<string>('general')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  // Every team that has people in it takes part unless the guide unticks it
+  const { data: savedTeams = [] } = useSavedTeams()
+  const [unticked, setUnticked] = useState<string[]>([])
+  const selectable = savedTeams.filter((t) => t.clients.length > 0)
   const queryClient = useQueryClient()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!name.trim()) return
     setLoading(true)
+    setError('')
     try {
       const { session_id } = await createSession({
         name: name.trim(),
         activity_type: activity,
         guide_uid: guideUid,
+        saved_team_ids: selectable.filter((t) => !unticked.includes(t.id)).map((t) => t.id),
       })
       await startSession(session_id)
       onCreated({
@@ -77,6 +76,8 @@ function CreateSessionForm({
         teams: [],
       })
       queryClient.invalidateQueries({ queryKey: ['running-session'] })
+    } catch {
+      setError('Could not start the session. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -108,6 +109,37 @@ function CreateSessionForm({
           ))}
         </select>
       </div>
+
+      <fieldset className="space-y-1.5">
+        <legend className="text-xs text-gray-400 mb-1">Teams taking part</legend>
+        {selectable.map((t) => (
+          <label key={t.id} className="flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!unticked.includes(t.id)}
+              onChange={(e) =>
+                setUnticked(
+                  e.target.checked ? unticked.filter((id) => id !== t.id) : [...unticked, t.id],
+                )
+              }
+            />
+            <span
+              className="w-3 h-3 rounded-full flex-shrink-0"
+              style={{ background: TEAM_COLORS[t.color] ?? '#888' }}
+            />
+            <span className="truncate">{t.name}</span>
+            <span className="text-xs text-gray-500">({t.clients.length})</span>
+          </label>
+        ))}
+        <p className="text-xs text-gray-500">
+          {selectable.length === 0 && 'No teams with people in them yet. '}
+          Set teams up on the{' '}
+          <Link to="/teams" className="text-accent hover:text-blue-300">Teams page</Link>, or add
+          them after you start.
+        </p>
+      </fieldset>
+
+      {error && <p className="text-xs text-accent-red">{error}</p>}
 
       <button
         type="submit"
@@ -146,10 +178,28 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
         name: newTeamName.trim(),
         color: newTeamColor,
         members: [],
+        assigned: [],
       },
     ])
     setNewTeamName('')
     queryClient.invalidateQueries({ queryKey: ['running-session'] })
+  }
+
+  // Lasting teams not in this session yet. The copy keeps no link to the
+  // original, so match on name.
+  const { data: savedTeams = [] } = useSavedTeams()
+  const addable = savedTeams.filter((s) => !teams.some((t) => t.name === s.name))
+  const [addError, setAddError] = useState('')
+
+  async function handleAddSaved(savedTeamId: string) {
+    if (!savedTeamId) return
+    setAddError('')
+    try {
+      await addSavedTeam(session.id, savedTeamId)
+      await queryClient.invalidateQueries({ queryKey: ['running-session'] })
+    } catch {
+      setAddError('Could not add that team')
+    }
   }
 
   async function handleInvite(team: Team) {
@@ -208,7 +258,7 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
                 style={{ background: TEAM_COLORS[team.color] ?? '#888' }}
               />
               <span className="text-sm">{team.name}</span>
-              <span className="text-xs text-gray-500">({team.members.length})</span>
+              <span className="text-xs text-gray-500">{team.members.length} reporting</span>
             </div>
             <button
               onClick={() => handleInvite(team)}
@@ -218,6 +268,9 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
               Invite
             </button>
           </div>
+          {team.assigned.length > 0 && (
+            <p className="text-xs text-gray-400">{team.assigned.join(', ')}</p>
+          )}
           <AddClient sessionId={session.id} team={team} />
           </div>
         ))}
@@ -228,29 +281,29 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
       <GeofenceSection sessionId={session.id} />
 
       {/* Add team */}
+      {addable.length > 0 && (
+        <select
+          value=""
+          onChange={(e) => handleAddSaved(e.target.value)}
+          aria-label="Add one of your teams to this session"
+          className="w-full bg-surface border border-surface-border rounded-md px-2 py-1 text-xs text-gray-300"
+        >
+          <option value="">Add one of your teams…</option>
+          {addable.map((t) => (
+            <option key={t.id} value={t.id}>{t.name} ({t.clients.length})</option>
+          ))}
+        </select>
+      )}
+      {addError && <p className="text-xs text-accent-red">{addError}</p>}
       <form onSubmit={handleAddTeam} className="space-y-2">
         <input
           value={newTeamName}
           onChange={(e) => setNewTeamName(e.target.value)}
-          placeholder="Team name"
+          placeholder="New team for this session only"
           className="w-full bg-surface-raised border border-surface-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-accent"
         />
         <div className="flex gap-2">
-          <div className="flex gap-1 flex-wrap flex-1">
-            {(Object.keys(TEAM_COLORS) as TeamColor[]).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setNewTeamColor(c)}
-                className={clsx(
-                  'w-6 h-6 rounded-full border-2 transition-transform hover:scale-110',
-                  newTeamColor === c ? 'border-white scale-110' : 'border-transparent',
-                )}
-                style={{ background: TEAM_COLORS[c] }}
-                title={c}
-              />
-            ))}
-          </div>
+          <ColorPicker value={newTeamColor} onChange={setNewTeamColor} />
           <button
             type="submit"
             disabled={!newTeamName.trim()}
@@ -287,6 +340,7 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
 function AddClient({ sessionId, team }: { sessionId: string; team: Team }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const queryClient = useQueryClient()
   const { data: clients = [] } = useQuery({ queryKey: ['clients'], queryFn: clientsApi.list })
   const enrolled = clients.filter((c) => c.has_enrolled)
   if (enrolled.length === 0) return null
@@ -305,6 +359,7 @@ function AddClient({ sessionId, team }: { sessionId: string; team: Team }) {
         team_color: team.color,
       })
       if (assigned.length === 0) throw new Error()
+      queryClient.invalidateQueries({ queryKey: ['running-session'] })
       setMessage(`${client.display_name} added. Recording starts when their phone next reports.`)
     } catch {
       setMessage(`Could not add ${client.display_name}`)

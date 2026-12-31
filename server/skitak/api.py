@@ -42,6 +42,7 @@ from .sessions import (
     list_sessions,
     start_session,
 )
+from .teams import copy_team_to_session, missing_saved_teams
 from .tracks import export_gpx, get_session_track, get_session_tracks
 
 bp = Blueprint("skitak", __name__, url_prefix="/api/skitak")
@@ -61,6 +62,13 @@ def create_session_endpoint():
     body = request.get_json(force=True)
     if not body.get("name") or not body.get("guide_uid"):
         return jsonify({"error": "name and guide_uid are required"}), 400
+    # Lasting teams to copy into the session, checked before anything is created
+    saved_team_ids = body.get("saved_team_ids") or []
+    if not isinstance(saved_team_ids, list):
+        return jsonify({"error": "saved_team_ids must be a list"}), 400
+    saved_ids = list(dict.fromkeys(parse_uuid(t) for t in saved_team_ids))
+    if None in saved_ids or missing_saved_teams(db.session, saved_ids):
+        return jsonify({"error": "Team not found"}), 404
     session_id = create_session(
         db.session,
         name=body["name"],
@@ -68,6 +76,10 @@ def create_session_endpoint():
         guide_uid=body["guide_uid"],
         metadata=body.get("metadata"),
     )
+    team_ids = [copy_team_to_session(db.session, parse_uuid(session_id), t) for t in saved_ids]
+    db.session.commit()
+    for team_id in filter(None, team_ids):
+        ensure_team_group(team_id, guide_user=current_user)
     return jsonify({"session_id": session_id}), 201
 
 
@@ -154,6 +166,15 @@ def create_team_endpoint(session_id: str):
     if not sid:
         return jsonify({"error": "Session not found"}), 404
     body = request.get_json(force=True)
+    if body.get("saved_team_id"):
+        # Copy a lasting team and its clients in, instead of making an empty one
+        saved_id = parse_uuid(body["saved_team_id"])
+        team_id = copy_team_to_session(db.session, sid, saved_id) if saved_id else None
+        db.session.commit()
+        if team_id is None:
+            return jsonify({"error": "Team not found"}), 404
+        ensure_team_group(team_id, guide_user=current_user)
+        return jsonify({"team_id": str(team_id)}), 201
     if not body.get("name"):
         return jsonify({"error": "name is required"}), 400
     team_id = create_team(

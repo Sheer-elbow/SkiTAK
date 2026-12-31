@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Geofence, PlannedRoute } from '@/api'
-import type { ChatMessage, Client, EmergencyAlert, POI, Session } from '@/types'
+import type { ChatMessage, Client, EmergencyAlert, POI, SavedTeam, Session } from '@/types'
 
 type AuthStatus = 'checking' | 'authenticated' | 'anonymous'
 
@@ -14,6 +14,10 @@ interface AppState {
   // Active session
   activeSession: Session | null
   setActiveSession: (session: Session | null) => void
+
+  // Lasting teams, kept outside sessions
+  savedTeams: SavedTeam[]
+  setSavedTeams: (teams: SavedTeam[]) => void
 
   // Planned route for the active session
   plannedRoute: PlannedRoute | null
@@ -30,7 +34,7 @@ interface AppState {
 
   // Live clients — keyed by device (EUD) UID
   clients: Record<string, Client>
-  upsertClient: (client: Client) => void
+  upsertClient: (client: Omit<Client, 'teamName' | 'teamColor'>) => void
   markStaleClients: () => void
 
   // Emergency alerts (b-a-o-* CoT)
@@ -56,6 +60,27 @@ interface AppState {
 
 const STALE_THRESHOLD_MS = 5 * 60 * 1000  // 5 minutes
 
+/**
+ * The team someone is shown in. Their team in the running session comes first,
+ * then their lasting team, so people have a colour when no session is running.
+ */
+function teamOf(
+  client: Pick<Client, 'uid' | 'callsign'>,
+  { activeSession, savedTeams }: Pick<AppState, 'activeSession' | 'savedTeams'>,
+): Pick<Client, 'teamName' | 'teamColor'> {
+  const team =
+    activeSession?.teams.find((t) =>
+      t.members.some((m) => m.tak_uid === client.uid || m.callsign === client.callsign),
+    ) ?? savedTeams.find((t) => t.clients.some((c) => c.tak_uids.includes(client.uid)))
+  return { teamName: team?.name ?? null, teamColor: team?.color ?? 'Cyan' }
+}
+
+function regroup(clients: AppState['clients'], teams: Pick<AppState, 'activeSession' | 'savedTeams'>) {
+  return Object.fromEntries(
+    Object.entries(clients).map(([uid, c]) => [uid, { ...c, ...teamOf(c, teams) }]),
+  )
+}
+
 export const useStore = create<AppState>((set) => ({
   authStatus: 'checking',
   currentUser: null,
@@ -66,8 +91,16 @@ export const useStore = create<AppState>((set) => ({
   setActiveSession: (session) =>
     set((state) => ({
       activeSession: session,
+      clients: regroup(state.clients, { activeSession: session, savedTeams: state.savedTeams }),
       // Route belongs to a session — drop it when the session changes
       plannedRoute: session && session.id === state.activeSession?.id ? state.plannedRoute : null,
+    })),
+
+  savedTeams: [],
+  setSavedTeams: (savedTeams) =>
+    set((state) => ({
+      savedTeams,
+      clients: regroup(state.clients, { activeSession: state.activeSession, savedTeams }),
     })),
 
   plannedRoute: null,
@@ -86,7 +119,7 @@ export const useStore = create<AppState>((set) => ({
   clients: {},
   upsertClient: (client) =>
     set((state) => ({
-      clients: { ...state.clients, [client.uid]: client },
+      clients: { ...state.clients, [client.uid]: { ...client, ...teamOf(client, state) } },
     })),
   markStaleClients: () =>
     set((state) => {

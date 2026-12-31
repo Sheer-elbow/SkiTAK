@@ -8,6 +8,7 @@ import { LiveMapPage } from '@/pages/LiveMapPage'
 import { Login } from '@/pages/Login'
 import { SessionReplayPage } from '@/pages/SessionReplayPage'
 import { SessionsPage } from '@/pages/SessionsPage'
+import { TeamsPage } from '@/pages/TeamsPage'
 import { useStore } from '@/store'
 
 const queryClient = new QueryClient({
@@ -53,6 +54,7 @@ export function App() {
           >
             <Route index element={<LiveMapPage />} />
             <Route path="clients" element={<ClientsPage />} />
+            <Route path="teams" element={<TeamsPage />} />
             <Route path="sessions" element={<SessionsPage />} />
             <Route path="sessions/:sessionId" element={<SessionReplayPage />} />
           </Route>
