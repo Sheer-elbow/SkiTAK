@@ -50,7 +50,7 @@ export function AddClientModal({ onClose, onCreated }: Props) {
       className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-surface-raised border border-surface-border rounded-2xl w-full max-w-md shadow-2xl">
+      <div className="bg-surface-raised border border-surface-border rounded-2xl w-full max-w-md max-h-full overflow-y-auto shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-border">
           <h2 className="font-semibold text-base">Add Client</h2>

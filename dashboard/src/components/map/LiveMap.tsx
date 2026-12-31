@@ -24,6 +24,7 @@ export function LiveMap() {
   const markers = useRef<Record<string, maplibregl.Marker>>({})
   const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
   const pois = useStore((s) => s.pois)
@@ -198,10 +199,17 @@ export function LiveMap() {
         <span className="text-gray-400">/{Object.keys(clients).length} online</span>
       </div>
 
-      {/* Layer switchers — sit clear of a two-line attribution */}
-      <div className="absolute bottom-16 left-3 flex flex-col items-start gap-1">
+      {/* Layer switchers — behind a button on a phone; otherwise clear of a two-line attribution */}
+      <div className="absolute z-10 top-14 sm:top-auto sm:bottom-16 left-3 right-16 sm:right-auto flex flex-col items-start gap-1 pointer-events-none">
+        <button
+          onClick={() => setShowLayers(!showLayers)}
+          aria-expanded={showLayers}
+          className="sm:hidden pointer-events-auto bg-surface-raised/90 backdrop-blur rounded-lg px-3 text-sm font-medium border border-surface-border"
+        >
+          Layers {showLayers ? '▴' : '▾'}
+        </button>
         {overlays.slopes && (
-          <div className="flex gap-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border pointer-events-none">
+          <div className="flex flex-wrap gap-x-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border">
             {SLOPE_LEGEND.map(({ label, color }) => (
               <span key={label} className="flex items-center gap-1">
                 <span className="w-3 h-3 rounded-sm" style={{ background: color }} />
@@ -210,7 +218,7 @@ export function LiveMap() {
             ))}
           </div>
         )}
-        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+        <div className={clsx(layerRow, !showLayers && 'max-sm:hidden')}>
           {(Object.keys(OVERLAYS) as Overlay[]).map((key) => (
             <LayerButton
               key={key}
@@ -221,7 +229,7 @@ export function LiveMap() {
             />
           ))}
         </div>
-        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+        <div className={clsx(layerRow, !showLayers && 'max-sm:hidden')}>
           {(Object.keys(BASE_LAYERS) as BaseLayer[]).map((key) => (
             <LayerButton
               key={key}
@@ -235,6 +243,9 @@ export function LiveMap() {
     </div>
   )
 }
+
+const layerRow =
+  'flex flex-wrap gap-1 pointer-events-auto bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border'
 
 function LayerButton({ label, title, active, onClick }: {
   label: string

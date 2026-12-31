@@ -36,10 +36,10 @@ export function ClientsPage() {
 
   return (
     <div className="flex h-full bg-surface">
-      {/* ── Client list ────────────────────────────────────────────── */}
+      {/* ── Client list (a phone shows the list or the detail, not both) ── */}
       <div className={clsx(
-        'flex flex-col border-r border-surface-border transition-all',
-        selected ? 'w-72 flex-shrink-0' : 'flex-1',
+        'flex-col border-r border-surface-border transition-all',
+        selected ? 'hidden sm:flex w-72 flex-shrink-0' : 'flex flex-1',
       )}>
         {/* Toolbar */}
         <div className="px-4 py-3 border-b border-surface-border space-y-3">
