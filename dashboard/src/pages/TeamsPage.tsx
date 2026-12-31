@@ -165,15 +165,16 @@ function TeamCard({ team, teams, clients }: {
             {confirmingDelete ? (
               <>
                 <span className="text-gray-400">Delete this team?</span>
-                <button onClick={() => setConfirmingDelete(false)} className="text-gray-400">
-                  Keep
-                </button>
                 <button
                   onClick={() => change.mutate(() => teamsApi.delete(team.id))}
                   disabled={change.isPending}
                   className="text-accent-red hover:text-red-300"
                 >
                   Delete
+                </button>
+                {/* Last, so a double-click on Delete lands on Keep */}
+                <button onClick={() => setConfirmingDelete(false)} className="text-gray-400">
+                  Keep
                 </button>
               </>
             ) : (
