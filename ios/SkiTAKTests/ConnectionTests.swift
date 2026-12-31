@@ -130,8 +130,13 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(model.sos, .idle)
     }
 
-    func testRefusesAServerWithAStrangersCertificate() {
-        usePort(18091)
+    func testRefusesAServerWithAStrangersCertificate() { assertRefuses(port: 18091) }
+
+    /// Everyone in the group has a certificate from the same CA as the server
+    func testRefusesAnotherMemberPosingAsTheServer() { assertRefuses(port: 18093) }
+
+    private func assertRefuses(port: UInt16) {
+        usePort(port)
         var wasConnected = false
         client.$connectionState.sink { if $0 == .connected { wasConnected = true } }
             .store(in: &subscriptions)

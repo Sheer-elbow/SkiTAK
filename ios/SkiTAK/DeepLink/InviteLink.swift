@@ -7,12 +7,11 @@ import Foundation
 ///
 /// Older servers send `skitak://join/<token>` without the server name. That
 /// form only works on a phone that has already joined that server.
-struct InviteLink: Equatable, Identifiable {
+struct InviteLink: Equatable {
     let host: String
     let port: Int?
     let token: String
 
-    var id: String { "\(hostAndPort)/\(token)" }
     var hostAndPort: String { port.map { "\(host):\($0)" } ?? host }
 
     var enrollmentURL: URL? {

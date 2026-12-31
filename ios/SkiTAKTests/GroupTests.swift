@@ -55,6 +55,15 @@ final class GroupTests: XCTestCase {
         XCTAssertTrue(group.people.isEmpty)
     }
 
+    /// Anyone in the group can send these, and each would crash the app
+    func testImpossibleNumbersAreIgnored() throws {
+        let group = GroupStore(ownUID: "ME")
+        for lat in ["90.0", "nan", "inf"] { group.receive(person(lat: lat)) }
+        XCTAssertTrue(group.people.isEmpty)
+        group.receive(person().replacingOccurrences(of: "speed=\"7.5\"", with: "speed=\"inf\""))
+        XCTAssertNil(try XCTUnwrap(group.people["DEV-2"]).speed)
+    }
+
     func testSOSIsReportedOnceAndCanBeCancelled() {
         let group = GroupStore(ownUID: "ME")
         var reported: [String] = []

@@ -3,7 +3,7 @@ import SwiftUI
 /// The SOS button, or what has happened to the SOS that was sent
 struct SOSPanel: View {
     @EnvironmentObject var model: AppModel
-    @Binding var isConfirming: Bool
+    @State private var isConfirming = false
 
     var body: some View {
         content.confirmationDialog(

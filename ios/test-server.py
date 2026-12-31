@@ -10,6 +10,7 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18089  normal
     18090  drops its first connection, then normal
     18091  certificate from a CA the phone doesn't know
+    18093  another member's certificate, posing as the server
     18092  normal, with two other people in the group. One of them sends an SOS
            once the phone has cancelled its own
     18443  the invite page's enrolment reply, over HTTPS, for any token
@@ -71,7 +72,7 @@ class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         try:
             self.request.do_handshake()
-        except OSError as error:  # expected when the phone refuses port 18091
+        except OSError as error:  # expected when the phone refuses 18091 and 18093
             print(f"<!-- handshake failed: {error} -->", flush=True)
             return
         if self.server.drops > 0:
@@ -146,11 +147,11 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port, ca, trusted_ca, drops=0, handler=Handler):
+    def __init__(self, port, ca, trusted_ca, drops=0, handler=Handler, certificate=None):
         super().__init__(("localhost", port), handler)
         self.drops = drops
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(*issue(ca, "localhost", "server", 365))
+        context.load_cert_chain(*(certificate or issue(ca, "localhost", "server", 365)))
         context.load_verify_locations(trusted_ca / "ca.pem")
         context.verify_mode = ssl.CERT_REQUIRED
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
@@ -192,12 +193,12 @@ def main():
             "-name", CALLSIGN, "-passout", f"pass:{PASSWORD}")
 
     servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca),
+               Server(18093, ca, ca, certificate=issue(ca, "Member", "client", 365)),
                Server(18092, ca, ca, handler=GroupHandler)]
     payload = {
         "callsign": CALLSIGN,
         "teamName": "Family",
         "teamColor": "Orange",
-        "sessionId": None,
         "serverAddress": "localhost",
         "serverPort": 18089,
         "caCertBase64": base64.b64encode((ca / "ca.pem").read_bytes()).decode(),

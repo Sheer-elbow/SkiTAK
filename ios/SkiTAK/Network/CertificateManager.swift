@@ -37,7 +37,8 @@ final class CertificateManager {
             kSecClass as String:            kSecClassIdentity,
             kSecValueRef as String:         identity,
             kSecAttrLabel as String:        identityTag,
-            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlock,
+            // Readable while the screen is locked, but never copied to a backup
+            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -80,7 +81,7 @@ final class CertificateManager {
             kSecClass as String:            kSecClassCertificate,
             kSecValueRef as String:         cert,
             kSecAttrLabel as String:        "io.skitak.ca-cert",
-            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlock,
+            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         // Remove any earlier server's CA, or it could be loaded instead
         SecItemDelete([

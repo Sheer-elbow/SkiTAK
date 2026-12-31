@@ -8,6 +8,9 @@ on:
       - "ios/**"
       - ".github/workflows/ios-walkthrough.yml"
 
+permissions:
+  contents: read
+
 jobs:
   walkthrough:
     name: iPhone app — recorded walkthrough

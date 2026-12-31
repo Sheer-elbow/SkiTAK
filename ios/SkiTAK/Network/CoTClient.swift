@@ -289,7 +289,8 @@ final class CoTClient: ObservableObject {
                 self.receiveBuffer.append(data)
                 self.deliverCompleteEvents()
             }
-            if error != nil || isComplete {
+            // An event is a few kB. One that never ends would fill the memory.
+            if error != nil || isComplete || self.receiveBuffer.count > 1_000_000 {
                 self.connectionLost(error?.localizedDescription)
             } else {
                 self.receive(on: connection)
@@ -317,14 +318,15 @@ final class CoTClient: ObservableObject {
             sec_protocol_options_set_local_identity(tls.securityProtocolOptions, tlsIdentity)
         }
 
-        if let caCert = CertificateManager.shared.loadCACert() {
-            sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
-                let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
-                SecTrustSetAnchorCertificates(secTrust, [caCert] as CFArray)
-                SecTrustSetAnchorCertificatesOnly(secTrust, true)
-                complete(SecTrustEvaluateWithError(secTrust, nil))
-            }, .global())
-        }
+        // Trust only the CA that came with the invite. Without it, trust nothing.
+        let caCert = CertificateManager.shared.loadCACert()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            guard let caCert else { return complete(false) }
+            let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+            SecTrustSetAnchorCertificates(secTrust, [caCert] as CFArray)
+            SecTrustSetAnchorCertificatesOnly(secTrust, true)
+            complete(SecTrustEvaluateWithError(secTrust, nil))
+        }, .global())
 
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = 15

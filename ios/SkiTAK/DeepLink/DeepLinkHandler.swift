@@ -19,7 +19,9 @@ final class DeepLinkHandler: ObservableObject {
 
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
+    /// Ephemeral, so that the reply, which holds the phone's private key, is
+    /// never cached on disk
+    init(session: URLSession = URLSession(configuration: .ephemeral)) {
         self.session = session
     }
 
@@ -114,7 +116,6 @@ struct EnrollmentPayload: Decodable {
     let caCertBase64: String
     let clientP12Base64: String
     let p12Passphrase: String
-    let sessionId: String?
     let serverAddress: String?
     let serverPort: Int?
 }

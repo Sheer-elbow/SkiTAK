@@ -96,7 +96,7 @@ Offline-first is a **Phase 1 requirement**, not a later addition.
 | Video relay | MediaMTX | RTSP/RTMP/WebRTC; drone + camera feeds |
 | Voice | Mumble / Murmur | OTS auth integration built-in; OCB-AES-128 encrypted |
 | Deployment | Docker Compose | Single command deploy on any Linux host |
-| iOS client | SwiftUI (thin wrapper) + WKWebView | Background location native; UI web-based |
+| iOS client | SwiftUI + MapLibre Native | Background location; built-in map |
 | Web dashboard | React + MapLibre GL | Track replay, session management, guide tools |
 | Tile server | mbtileserver | Serve offline map tiles (OS maps, OpenTopoMap, piste maps) |
 | Off-grid mesh | Meshtastic + TAK-Meshtastic-Gateway | LoRa bridge for zero-signal environments |
@@ -111,11 +111,11 @@ iTAK cannot be the primary client for commercial guiding because:
 - No background location from a PWA
 - No custom onboarding flow
 
-**Solution: Thin native iOS wrapper**
+**Solution: a native iOS app**
 
-A SwiftUI shell that:
+A SwiftUI app that:
 1. Handles background location (native CLLocationManager → CoT UDP/TCP)
-2. Provides a WKWebView for the main UI (React web app served from your server)
+2. Shows the group on a built-in map; guides open the web dashboard in Safari
 3. Handles push notifications (APNs)
 4. Manages the Mumble connection for PTT
 5. Deep links for one-tap session joining (guides share a link, clients tap it)
@@ -189,9 +189,9 @@ Guides see all teams. Teams see within their team and guides only. No custom rou
 - [ ] Firewall config: close 8087/8088, expose only 8089 and 443
 
 **iOS**
-- [ ] Thin SwiftUI wrapper app
+- [ ] SwiftUI app
   - Background CLLocationManager → CoT TCP stream to server
-  - WKWebView loading the web dashboard
+  - Built-in map showing the group
   - Push notification handling (APNs)
   - Deep link handler for session join URLs
 - [ ] TestFlight distribution for beta
@@ -308,8 +308,7 @@ SkiTAK/
 ├── ios/                       # SwiftUI native wrapper
 │   ├── SkiTAK/
 │   │   ├── Location/          # CLLocationManager → CoT
-│   │   ├── WebView/           # WKWebView shell
-│   │   ├── PTT/               # Push-to-talk audio
+│   │   ├── Map/               # Built-in map, heights and slopes
 │   │   └── Notifications/     # APNs handler
 │   └── SkiTAK.xcodeproj
 ├── integrations/              # PyTAK-based bridges

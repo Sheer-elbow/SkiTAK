@@ -8,11 +8,7 @@ struct StatusView: View {
     @EnvironmentObject var cotClient: CoTClient
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
-    /// The dashboard web page has its own SOS button
-    let onSOS: () -> Void
-
     @Environment(\.dismiss) private var dismiss
-    @State private var isShowingDashboard = false
 
     var body: some View {
         NavigationStack {
@@ -53,9 +49,11 @@ struct StatusView: View {
                 }
 
                 Section {
-                    Button("Open guide dashboard") { isShowingDashboard = true }
+                    if let host = cotClient.configuration?.host, let url = URL(string: "https://\(host)") {
+                        Link("Open guide dashboard", destination: url)
+                    }
                 } footer: {
-                    Text("Needs a guide's username and password, and a signal.")
+                    Text("Opens in Safari. Needs a guide's username and password, and a signal.")
                 }
             }
             .navigationTitle("Status")
@@ -64,46 +62,11 @@ struct StatusView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .sheet(isPresented: $isShowingDashboard) {
-            DashboardSheet(host: cotClient.configuration?.host ?? "") {
-                isShowingDashboard = false
-                dismiss()
-                onSOS()
-            }
-        }
     }
 
     // MARK: - Labels
 
     private func row(_ title: String, _ value: String) -> some View {
         LabeledContent(title, value: value)
-    }
-}
-
-/// The web dashboard, for guides.
-private struct DashboardSheet: View {
-    let host: String
-    let onSOS: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var isLoading = false
-
-    var body: some View {
-        NavigationStack {
-            WebViewContainer(serverAddress: host, isLoading: $isLoading) { message in
-                switch message.handler {
-                case .sos:      onSOS()
-                case .pttStart: PTTManager.shared.startTransmitting()
-                case .pttStop:  PTTManager.shared.stopTransmitting()
-                case .shareTrack, .requestLocation: break
-                }
-            }
-            .overlay { if isLoading { ProgressView() } }
-            .navigationTitle("Dashboard")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }
     }
 }

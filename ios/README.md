@@ -13,7 +13,7 @@ What it does today:
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
-- **Guide dashboard** in a web view, for people with a guide login
+- **Guide dashboard**: a link that opens it in Safari, for people with a guide login
 
 Maps, heights and other people's positions need a signal for now. Weather,
 avalanche bulletins, saved areas, push-to-talk and alerts pushed from the

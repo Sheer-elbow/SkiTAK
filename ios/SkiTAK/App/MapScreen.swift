@@ -19,7 +19,6 @@ struct MapScreen: View {
     @State private var hasFoundSelf = false
     @State private var isShowingLayers = false
     @State private var isShowingStatus = false
-    @State private var isConfirmingSOS = false
 
     var body: some View {
         ZStack {
@@ -50,7 +49,7 @@ struct MapScreen: View {
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
                 }
-                SOSPanel(isConfirming: $isConfirmingSOS)
+                SOSPanel()
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -66,10 +65,7 @@ struct MapScreen: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $isShowingStatus) {
-            StatusView {
-                // Let the sheet go first: only one can be on screen
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { isConfirmingSOS = true }
-            }
+            StatusView()
         }
     }
 

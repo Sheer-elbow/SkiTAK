@@ -63,15 +63,18 @@ struct CoTEvent {
             case "point":
                 guard let latitude = attributes["lat"].flatMap(Double.init),
                       let longitude = attributes["lon"].flatMap(Double.init),
-                      latitude != 0 || longitude != 0 else { return }
-                let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-                if CLLocationCoordinate2DIsValid(coordinate) { event.coordinate = coordinate }
+                      latitude != 0 || longitude != 0,
+                      // The map stops at 85° and crashes if asked to go past 90°
+                      abs(latitude) <= 85, abs(longitude) <= 180 else { return }
+                event.coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             case "contact":
                 event.callsign = attributes["callsign"]?.trimmingCharacters(in: .whitespaces)
             case "__group":
                 event.teamColor = attributes["name"]
             case "track":
+                // "inf" is a number to Swift, and would crash the app when shown
                 event.speed = attributes["speed"].flatMap(Double.init)
+                    .flatMap { (0...500).contains($0) ? $0 : nil }
             case "status":
                 event.battery = attributes["battery"].flatMap(Double.init)
                     .flatMap { (0...100).contains($0) ? Int($0) : nil }
