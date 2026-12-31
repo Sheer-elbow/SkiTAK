@@ -86,7 +86,8 @@ certbot certonly --webroot -w /var/www/skitak-acme -d "$HOST"
 printf '#!/bin/sh\ndocker exec skitak-nginx nginx -s reload\n' > /etc/letsencrypt/renewal-hooks/deploy/skitak-nginx
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/skitak-nginx
 make public
-curl -fsS "https://$HOST/api/skitak/health"
+docker exec skitak-ots curl -fsS http://localhost:8081/api/skitak/health
+bash docker/nginx/check.sh "https://$HOST"
 ```
 
 The hook makes Nginx load each renewed certificate. From now on start the

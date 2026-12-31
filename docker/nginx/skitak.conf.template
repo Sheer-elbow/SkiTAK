@@ -25,6 +25,19 @@ server {
     resolver 1.1.1.1 8.8.8.8 valid=300s;
     resolver_timeout 5s;
 
+    # ── Sign-in ───────────────────────────────────────────────────────────
+    # Everything needs an administrator sign-in unless its location says
+    # "auth_request off". /api/plugins is an OTS endpoint only they can read.
+    auth_request /_administrator;
+    location = /_administrator {
+        internal;
+        proxy_pass              http://opentakserver:8081/api/plugins;
+        proxy_pass_request_body off;
+        proxy_set_header        Content-Length "";
+        proxy_set_header        Host $host;
+        proxy_set_header        X-Forwarded-Proto https;
+    }
+
     # ── OS Maps tile proxy ────────────────────────────────────────────────
     # Key is injected here at container start via envsubst — never sent to browser.
     # Dashboard requests /os-tiles/{z}/{x}/{y}.png
@@ -35,19 +48,23 @@ server {
         proxy_set_header   Referer    "https://${SERVER_HOSTNAME}/";
         proxy_set_header   User-Agent "SkiTAK/1.0";
         proxy_hide_header  x-api-key;
-        add_header         Cache-Control "public, max-age=604800";
+        add_header         Cache-Control "private, max-age=604800";
     }
 
     # ── Web dashboard (React SPA) ─────────────────────────────────────────
     root /var/www/dashboard;
     index index.html;
 
+    # The app's own files, needed to show the sign-in page. They hold no data.
     location / {
+        auth_request off;
         try_files $uri $uri/ /index.html;
     }
+    location = /itak.png { }
 
     # ── Enrollment endpoints (anonymous, token-gated — rate limited) ─────
     location /api/skitak/enroll/ {
+        auth_request       off;
         limit_req          zone=skitak_enroll burst=10 nodelay;
         proxy_pass         http://opentakserver:8081;
         proxy_set_header   Host $host;
@@ -58,6 +75,8 @@ server {
 
     # ── Login (rate limited) ──────────────────────────────────────────────
     location = /api/login {
+        auth_request       off;
+        limit_except POST { deny all; }
         limit_req          zone=skitak_login burst=5 nodelay;
         proxy_pass         http://opentakserver:8081;
         proxy_set_header   Host $host;
@@ -75,8 +94,9 @@ server {
         proxy_set_header   X-Forwarded-Proto https;
     }
 
-    # ── Marti API (TAK client data sync) ─────────────────────────────────
-    # Lists devices and positions without sign-in. No app uses it on this port.
+    # ── Marti API ─────────────────────────────────────────────────────────
+    # Has no sign-in of its own. Phones don't use it here: they enrol on 8446
+    # and connect on 8089.
     location ~* ^/+Marti(/|$) { return 404; }
 
     # ── Socket.IO (live map updates from OTS) ─────────────────────────────
@@ -93,12 +113,13 @@ server {
     # ── Map tiles ─────────────────────────────────────────────────────────
     location /tiles/ {
         proxy_pass         http://mbtileserver:8500/;
-        add_header         Cache-Control "public, max-age=86400";
+        add_header         Cache-Control "private, max-age=86400";
     }
 
     # ── Join landing page (invite link target) ───────────────────────────
     # URL shared by guides: https://server/join/<token>
     location /join/ {
+        auth_request       off;
         limit_req          zone=skitak_enroll burst=10 nodelay;
         proxy_pass         http://opentakserver:8081;
         proxy_set_header   Host $host;

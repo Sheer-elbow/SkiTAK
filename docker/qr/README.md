@@ -24,7 +24,7 @@ Expect XML then HTTP 401. Stop if either check fails. Never bypass certificate e
 
 ## iPhone
 
-Open https://tak.example.org/itak.png on another screen. In iTAK use Settings → Network → Servers → + → Scan QR. Enter an individual OTS username and password. Confirm Connected, then check a test position on the intended team. This shared code contains only the label, host, port and SSL mode.
+Sign in as administrator and open https://tak.example.org/itak.png on another screen. In iTAK use Settings → Network → Servers → + → Scan QR. Enter an individual OTS username and password. Confirm Connected, then check a test position on the intended team. This shared code contains only the label, host, port and SSL mode.
 
 ## Android
 
