@@ -88,8 +88,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
         app.buttons["Done"].firstMatch.tap()
 
-        app.otherElements["map"].firstMatch
-            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
+        let place = app.otherElements["map"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        place.tap()
         let share = app.buttons["Share this point"]
         XCTAssertTrue(share.waitForExistence(timeout: 20))
         share.tap()
@@ -99,7 +100,11 @@ final class WalkthroughTests: XCTestCase {
         picture("share-a-point")
         question.buttons["Share with Family"].tap()
         pause(3)
+        place.tap()  // now on the new point
+        let remove = app.buttons["Remove for everyone"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 20))
         picture("shared-point")
+        remove.tap()
     }
 
     private func chooseLayers() {
