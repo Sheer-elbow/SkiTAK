@@ -1,13 +1,17 @@
 """Client enrolment and last contact, read from the devices OTS has seen."""
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
 
-from skitak.clients import _fetch_client, list_clients
+from skitak.clients import _fetch_client, assign_clients, list_clients
 from skitak.groups import create_device_user
+from skitak.ingest import ingest_position
+from skitak.sessions import create_session, create_team, end_session, start_session
+from skitak.tracks import get_session_track
 
 SEEN = datetime(2026, 12, 30, 19, 45, 9)  # OTS stores naive UTC
 
@@ -104,3 +108,48 @@ def test_a_device_with_no_recorded_contact_is_enrolled_but_never_seen(devices):
     detail = _fetch_client(devices, cid)
     assert detail["has_enrolled"] is True
     assert detail["last_seen_at"] is None
+
+
+def _position(uid, callsign, lat, minute):
+    return {
+        "uid": uid,
+        "callsign": callsign,
+        "time": datetime(2026, 12, 31, 10, minute, tzinfo=timezone.utc),
+        "point": {"lat": lat, "lon": 7.0, "hae": None, "ce": None},
+        "detail": {"track": {"speed": 2.0, "course": None}, "status": {"battery": None}},
+    }
+
+
+def _assign(app, session_id, team_id, client_id):
+    with app.test_request_context(
+        method="POST",
+        json={
+            "session_id": str(session_id),
+            "team_id": str(team_id),
+            "client_ids": [str(client_id)],
+        },
+    ):
+        return assign_clients.__wrapped__().get_json()["assigned"]
+
+
+def _running_session(session):
+    sid = uuid.UUID(create_session(session, "Tignes", "skiing", "GUIDE-1"))
+    tid = uuid.UUID(create_team(session, sid, "Blue", "Blue"))
+    start_session(session, sid)
+    return sid, tid
+
+
+def test_session_records_an_assigned_phone_that_enrolled_by_qr(app, devices):
+    # A TAK Aware QR code creates the account and device; no invite is redeemed
+    cid = _client(devices, "Alpha")
+    _device(devices, create_device_user("Alpha"), "TAKAWARE", SEEN)
+    sid, tid = _running_session(devices)
+    position = _position("TAKAWARE", "Alpha", 45.0, 0)
+
+    assert ingest_position(devices, position) is False  # not in this session yet
+    assert len(_assign(app, sid, tid, cid)) == 1
+    assert ingest_position(devices, position) is True
+    assert len(get_session_track(devices, sid, "TAKAWARE")) == 1
+
+    end_session(devices, sid)
+    assert ingest_position(devices, _position("TAKAWARE", "Alpha", 45.1, 1)) is False
