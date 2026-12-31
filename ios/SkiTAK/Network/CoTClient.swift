@@ -1,229 +1,354 @@
-import Foundation
-import CoreLocation
-import Network
 import Combine
+import CoreLocation
+import Foundation
+import Network
 
-/// Maintains a persistent TLS connection to the SkiTAK server on port 8089.
-/// Sends CoT XML events (position updates, emergencies) and receives
-/// incoming CoT from other clients (forwarded to the web dashboard via JS bridge).
+struct ServerConfiguration: Codable, Equatable {
+    var host: String
+    var port: UInt16
+    var callsign: String
+    var teamColor: String
+    var teamName: String
+
+    private static let key = "skitak.server_configuration"
+
+    static func load(from defaults: UserDefaults) -> ServerConfiguration? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
+}
+
+/// Maintains the TLS connection to the SkiTAK server's CoT port.
 ///
-/// Offline-first: events that can't be delivered are stored in `EventQueue`
-/// and replayed in order when the connection comes back.
+/// Everything to send goes through `EventQueue` first, so events survive
+/// dead zones and restarts. All connection state lives on `queue`; the
+/// published properties are updated on the main thread.
 final class CoTClient: ObservableObject {
 
-    @Published var connectionState: ConnectionState = .disconnected
-    @Published var serverAddress: String = UserDefaults.standard.string(forKey: "skitak.server") ?? ""
-    @Published var callsign: String = UserDefaults.standard.string(forKey: "skitak.callsign") ?? ""
-    @Published var teamName: String = UserDefaults.standard.string(forKey: "skitak.team") ?? "Cyan"
-    @Published var queuedEventCount: Int = 0
-
-    private var connection: NWConnection?
-    private let sendQueue = DispatchQueue(label: "io.skitak.cot-send", qos: .utility)
-    private var receiveBuffer = Data()
-    private let eventQueue = EventQueue()
-    private var reconnectAttempts = 0
-
-    // Fired when a CoT event arrives from the server (passed to JS bridge)
-    var onIncomingCoT: ((String) -> Void)?
-
-    enum ConnectionState {
+    enum ConnectionState: Equatable {
         case disconnected, connecting, connected, failed(String)
+    }
+
+    @Published private(set) var configuration: ServerConfiguration?
+    @Published private(set) var connectionState: ConnectionState = .disconnected
+    @Published private(set) var queuedEventCount = 0
+    @Published private(set) var isSOSQueued = false
+    /// An SOS, or the cancelling of one, is waiting to go
+    @Published private(set) var isUrgentQueued = false
+
+    /// Each CoT event the server sends, on the main thread
+    let incomingCoT = PassthroughSubject<String, Never>()
+
+    private let defaults: UserDefaults
+    private let events: EventQueue
+    private let queue = DispatchQueue(label: "io.skitak.cot", qos: .utility)
+
+    // Used only on `queue`
+    private var target: ServerConfiguration?
+    private var connection: NWConnection?
+    private var wantsConnection = false
+    private var isReady = false          // the server has kept the connection open
+    private var isIdentified = false     // our first event has gone out
+    private var isSending = false
+    private var connectedAt: Date?
+    private var shortConnections = 0
+    private var attempts = 0
+    private var retry: DispatchWorkItem?
+    private var receiveBuffer = Data()
+    private var lastLocation: CLLocation?
+
+    /// A rejected certificate looks like a connection that opens and then
+    /// closes at once. Wait this long before trusting it with queued events.
+    private let settleTime: TimeInterval = 1
+    private let shortConnection: TimeInterval = 10
+
+    init(defaults: UserDefaults = .standard, events: EventQueue = EventQueue()) {
+        self.defaults = defaults
+        self.events = events
+        configuration = ServerConfiguration.load(from: defaults)
+        target = configuration
+        queuedEventCount = events.count
+        isSOSQueued = events.hasSOS
+        isUrgentQueued = events.hasUrgent
     }
 
     // MARK: - Connection lifecycle
 
-    func connect(host: String, port: UInt16 = 8089) {
-        guard !host.isEmpty else { return }
-        serverAddress = host
-        UserDefaults.standard.set(host, forKey: "skitak.server")
-
-        connection?.cancel()
-        connectionState = .connecting
-        let endpoint = NWEndpoint.hostPort(
-            host: NWEndpoint.Host(host),
-            port: NWEndpoint.Port(rawValue: port)!
-        )
-        let params = buildTLSParameters()
-        connection = NWConnection(to: endpoint, using: params)
-        connection?.stateUpdateHandler = { [weak self] state in
-            DispatchQueue.main.async { self?.handleStateChange(state) }
+    /// Use a newly joined server. Events queued for a previous identity are
+    /// dropped, because they carry the old name and may be for another server.
+    func configure(_ new: ServerConfiguration) {
+        if new != configuration { events.removeAll() }
+        new.save(to: defaults)
+        configuration = new
+        publishQueue()
+        queue.async {
+            self.target = new
+            self.lastLocation = nil
+            self.shortConnections = 0
+            self.close()
+            if self.wantsConnection { self.open() }
         }
-        connection?.start(queue: sendQueue)
-        receiveNextMessage()
+    }
+
+    /// Connect, and keep reconnecting until `disconnect`. Safe to call often.
+    func connect() {
+        queue.async {
+            self.wantsConnection = true
+            self.reconnectNowIfNeeded()
+        }
     }
 
     func disconnect() {
-        connection?.cancel()
-        connection = nil
-        DispatchQueue.main.async { self.connectionState = .disconnected }
+        queue.async {
+            self.wantsConnection = false
+            self.retry?.cancel()
+            self.lastLocation = nil
+            self.close()
+            self.publish(.disconnected)
+        }
     }
 
     // MARK: - Sending
 
-    func sendLocation(_ location: CLLocation) {
-        let xml = CoTBuilder.saEvent(
+    func sendPosition(_ location: CLLocation) {
+        guard let configuration else { return }
+        events.enqueue(xml: CoTBuilder.positionEvent(
             location: location,
-            callsign: callsign,
-            teamName: teamName
-        )
-        deliverOrQueue(xml: xml, isEmergency: false)
+            callsign: configuration.callsign,
+            teamColor: configuration.teamColor
+        ))
+        publishQueue()
+        queue.async {
+            self.lastLocation = location
+            self.sendNext()
+        }
     }
 
-    /// SOS must never be lost: queued if offline, and a reconnect is kicked
-    /// off immediately so it goes out the moment there's any signal.
+    /// SOS must never be lost: it is queued until sent, jumps ahead of
+    /// positions, and triggers an immediate connection attempt.
     func sendEmergency(location: CLLocation) {
-        let xml = CoTBuilder.emergencyEvent(location: location, callsign: callsign)
-        deliverOrQueue(xml: xml, isEmergency: true)
-        if case .connected = connectionState {} else {
-            connect(host: serverAddress)
+        guard let configuration else { return }
+        sendUrgently(CoTBuilder.emergencyEvent(location: location, callsign: configuration.callsign), kind: .sos)
+    }
+
+    /// Withdraws an SOS that hasn't gone yet, and tells the server in case it
+    /// has. Needs no position, so it works straight after a restart.
+    func cancelEmergency(location: CLLocation?) {
+        guard let configuration else { return }
+        sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
+    }
+
+    private func sendUrgently(_ xml: String, kind: EventQueue.Kind) {
+        events.enqueue(xml: xml, kind: kind)
+        publishQueue()
+        queue.async {
+            self.wantsConnection = true
+            self.reconnectNowIfNeeded()
+            self.sendNext()
         }
     }
 
-    private func deliverOrQueue(xml: String, isEmergency: Bool) {
-        guard case .connected = connectionState else {
-            enqueue(xml: xml, isEmergency: isEmergency)
-            return
-        }
-        send(xml: xml) { [weak self] error in
-            if error != nil {
-                self?.enqueue(xml: xml, isEmergency: isEmergency)
-            }
-        }
+    // MARK: - On `queue`
+
+    private func reconnectNowIfNeeded() {
+        guard connection == nil || retry != nil else { return }
+        attempts = 0
+        open()
     }
 
-    private func enqueue(xml: String, isEmergency: Bool) {
-        eventQueue.enqueue(xml: xml, isEmergency: isEmergency)
-        DispatchQueue.main.async { self.queuedEventCount = self.eventQueue.count }
-    }
+    private func open() {
+        guard let target, let port = NWEndpoint.Port(rawValue: target.port) else { return }
+        close()
+        publish(.connecting)
 
-    private func send(xml: String, completion: ((Error?) -> Void)? = nil) {
-        guard let data = xml.data(using: .utf8) else { return }
-        // TAK streaming format: send raw XML; server parses the stream
-        connection?.send(content: data, completion: .contentProcessed { error in
-            if let error { print("[CoT] Send error: \(error)") }
-            completion?(error)
-        })
-    }
-
-    /// Replay everything that queued up while offline, oldest first.
-    private func flushQueue() {
-        let pending = eventQueue.drain()
-        DispatchQueue.main.async { self.queuedEventCount = 0 }
-        guard !pending.isEmpty else { return }
-        print("[CoT] Flushing \(pending.count) queued event(s)")
-        for event in pending {
-            send(xml: event.xml) { [weak self] error in
-                if error != nil {
-                    self?.eventQueue.requeue([event])
-                    DispatchQueue.main.async {
-                        self?.queuedEventCount = self?.eventQueue.count ?? 0
-                    }
-                }
-            }
+        let connection = NWConnection(
+            host: NWEndpoint.Host(target.host), port: port, using: Self.tlsParameters()
+        )
+        self.connection = connection
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            // Ignore news from a connection that has since been replaced
+            guard let self, let connection, connection === self.connection else { return }
+            self.handle(state, of: connection)
         }
+        connection.start(queue: queue)
     }
 
-    // MARK: - Receiving
-
-    private func receiveNextMessage() {
-        connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            if let data, !data.isEmpty {
-                self.receiveBuffer.append(data)
-                self.parseBuffer()
-            }
-            if let error {
-                // Do not re-arm on a dead connection — that spins. The state
-                // handler drives reconnection.
-                print("[CoT] Receive error: \(error)")
-                return
-            }
-            if isComplete {
-                DispatchQueue.main.async { self.connectionState = .disconnected }
-                self.scheduleReconnect()
-                return
-            }
-            self.receiveNextMessage()
-        }
+    private func close() {
+        retry?.cancel()
+        retry = nil
+        connection?.cancel()
+        connection = nil
+        connectedAt = nil
+        isReady = false
+        isIdentified = false
+        isSending = false
+        receiveBuffer = Data()
     }
 
-    private func parseBuffer() {
-        // CoT XML events end with </event> — extract complete events from buffer
-        let marker = Data("</event>".utf8)
-        while let range = receiveBuffer.range(of: marker) {
-            let end = range.upperBound
-            let eventData = receiveBuffer[..<end]
-            receiveBuffer.removeSubrange(..<end)
-            if let xml = String(data: eventData, encoding: .utf8) {
-                DispatchQueue.main.async { self.onIncomingCoT?(xml) }
-            }
-        }
-    }
-
-    // MARK: - TLS configuration (mTLS with client certificate)
-
-    private func buildTLSParameters() -> NWParameters {
-        let tlsOptions = NWProtocolTLS.Options()
-        let secOptions = tlsOptions.securityProtocolOptions
-
-        // Attach client identity if enrolled
-        if let identity = CertificateManager.shared.loadIdentity(),
-           let tlsIdentity = sec_identity_create(identity) {
-            sec_protocol_options_set_local_identity(secOptions, tlsIdentity)
-        }
-
-        // Trust the server's CA cert if we have it
-        if let caCert = CertificateManager.shared.loadCACert() {
-            sec_protocol_options_set_verify_block(secOptions, { _, trust, verifyComplete in
-                let sslTrust = sec_trust_copy_ref(trust).takeRetainedValue()
-                SecTrustSetAnchorCertificates(sslTrust, [caCert] as CFArray)
-                SecTrustSetAnchorCertificatesOnly(sslTrust, true)
-                SecTrustEvaluateAsyncWithError(sslTrust, .global()) { _, trusted, _ in
-                    verifyComplete(trusted)
-                }
-            }, .global())
-        }
-
-        let tcpOptions = NWProtocolTCP.Options()
-        tcpOptions.enableKeepalive = true
-        tcpOptions.keepaliveIdle = 60
-
-        return NWParameters(tls: tlsOptions, tcp: tcpOptions)
-    }
-
-    // MARK: - State handling
-
-    private func handleStateChange(_ state: NWConnection.State) {
+    private func handle(_ state: NWConnection.State, of connection: NWConnection) {
         switch state {
         case .ready:
-            connectionState = .connected
-            reconnectAttempts = 0
-            flushQueue()
-        case .waiting(let error):
-            connectionState = .failed(error.localizedDescription)
-        case .failed(let error):
-            connectionState = .failed(error.localizedDescription)
-            scheduleReconnect()
-        case .cancelled:
-            connectionState = .disconnected
+            connectedAt = Date()
+            receive(on: connection)
+            queue.asyncAfter(deadline: .now() + settleTime) { [weak self, weak connection] in
+                guard let self, let connection, connection === self.connection else { return }
+                self.becomeReady()
+            }
+        case .waiting(let error), .failed(let error):
+            // `.waiting` only retries by itself when the network changes, so
+            // a server that was briefly down needs our own retry as well.
+            connectionLost(error.localizedDescription)
         default:
             break
         }
     }
 
-    private func scheduleReconnect() {
-        guard !serverAddress.isEmpty else { return }
-        // Exponential backoff: 2s, 4s, 8s … capped at 60s
-        let delay = min(60.0, pow(2.0, Double(min(reconnectAttempts, 5))) * 2.0)
-        reconnectAttempts += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            switch self.connectionState {
-            case .failed, .disconnected:
-                self.connect(host: self.serverAddress)
-            default:
-                break
+    private func becomeReady() {
+        isReady = true
+        publish(.connected)
+        // Appear on the map straight away, even when standing still. Queued
+        // positions do this by themselves, in the right order.
+        if events.next() == nil, let lastLocation, let target {
+            transmit(CoTBuilder.positionEvent(
+                location: lastLocation, callsign: target.callsign, teamColor: target.teamColor
+            ))
+            isIdentified = true
+        }
+        sendNext()
+    }
+
+    private func connectionLost(_ reason: String?) {
+        if let connectedAt {
+            if Date().timeIntervalSince(connectedAt) < shortConnection {
+                shortConnections += 1
+            } else {
+                shortConnections = 0
+                attempts = 0
             }
+        }
+        close()
+        if shortConnections >= 3 {
+            publish(.failed("The server isn't accepting this phone. The session may have ended, so ask your guide for a new invite."))
+        } else if let reason {
+            publish(.failed(reason))
+        } else {
+            publish(.disconnected)
+        }
+
+        guard wantsConnection else { return }
+        // 2 s, 4 s, 8 s … capped at 60 s
+        let delay = min(60, pow(2, Double(min(attempts, 5) + 1)))
+        attempts += 1
+        let work = DispatchWorkItem { [weak self] in self?.open() }
+        retry = work
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Send queued events one at a time, removing each once it has gone.
+    private func sendNext() {
+        guard isReady, !isSending, let target, let event = events.next() else { return }
+        if !isIdentified {
+            if event.isUrgent {
+                transmit(CoTBuilder.helloWithoutFix(
+                    callsign: target.callsign, teamColor: target.teamColor
+                ))
+            }
+            isIdentified = true
+        }
+        isSending = true
+        transmit(event.xml) { [weak self] in
+            guard let self else { return }
+            self.isSending = false
+            self.events.remove(event.id)
+            self.publishQueue()
+            self.sendNext()
+        }
+    }
+
+    /// `onSuccess` is skipped on error; the lost connection is then handled
+    /// by the receive loop, and the event is still queued.
+    private func transmit(_ xml: String, onSuccess: (() -> Void)? = nil) {
+        guard let connection else { return }
+        connection.send(content: Data(xml.utf8), completion: .contentProcessed { [weak self, weak connection] error in
+            guard let self, let connection, connection === self.connection else { return }
+            if let error {
+                self.connectionLost(error.localizedDescription)
+            } else {
+                onSuccess?()
+            }
+        })
+    }
+
+    private func receive(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self, weak connection] data, _, isComplete, error in
+            guard let self, let connection, connection === self.connection else { return }
+            if let data {
+                self.receiveBuffer.append(data)
+                self.deliverCompleteEvents()
+            }
+            // An event is a few kB. One that never ends would fill the memory.
+            if error != nil || isComplete || self.receiveBuffer.count > 1_000_000 {
+                self.connectionLost(error?.localizedDescription)
+            } else {
+                self.receive(on: connection)
+            }
+        }
+    }
+
+    private func deliverCompleteEvents() {
+        let marker = Data("</event>".utf8)
+        while let end = receiveBuffer.range(of: marker)?.upperBound {
+            if let xml = String(data: receiveBuffer[..<end], encoding: .utf8) {
+                DispatchQueue.main.async { self.incomingCoT.send(xml) }
+            }
+            receiveBuffer = Data(receiveBuffer[end...])
+        }
+    }
+
+    // MARK: - TLS (each side proves itself with a certificate from the server's CA)
+
+    private static func tlsParameters() -> NWParameters {
+        let tls = NWProtocolTLS.Options()
+
+        if let identity = CertificateManager.shared.loadIdentity(),
+           let tlsIdentity = sec_identity_create(identity) {
+            sec_protocol_options_set_local_identity(tls.securityProtocolOptions, tlsIdentity)
+        }
+
+        // Trust only the CA that came with the invite. Without it, trust nothing.
+        let caCert = CertificateManager.shared.loadCACert()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            guard let caCert else { return complete(false) }
+            let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+            SecTrustSetAnchorCertificates(secTrust, [caCert] as CFArray)
+            SecTrustSetAnchorCertificatesOnly(secTrust, true)
+            complete(SecTrustEvaluateWithError(secTrust, nil))
+        }, .global())
+
+        let tcp = NWProtocolTCP.Options()
+        tcp.connectionTimeout = 15
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 60
+        return NWParameters(tls: tls, tcp: tcp)
+    }
+
+    // MARK: - Publishing
+
+    private func publish(_ state: ConnectionState) {
+        DispatchQueue.main.async { self.connectionState = state }
+    }
+
+    private func publishQueue() {
+        let count = events.count
+        let sos = events.hasSOS
+        let urgent = events.hasUrgent
+        DispatchQueue.main.async {
+            self.queuedEventCount = count
+            self.isSOSQueued = sos
+            self.isUrgentQueued = urgent
         }
     }
 }

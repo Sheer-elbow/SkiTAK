@@ -16,7 +16,7 @@ storage, and zero-friction certificate enrollment.
 | `server/` | SkiTAK OTS plugin (Python, pip-installable) |
 | `docker/` | Docker Compose stack: OTS ×3, PostGIS, RabbitMQ, Nginx, tiles |
 | `dashboard/` | React + MapLibre guide dashboard |
-| `ios/` | SwiftUI native wrapper (background location → CoT) |
+| `ios/` | SwiftUI iPhone app (background location → CoT) |
 | `docs/` | Deployment guide |
 | `PLAN.md` | Product thesis and phased development plan |
 

@@ -1,111 +1,138 @@
 import Foundation
-import UIKit
 
-/// Handles the zero-friction client onboarding deep link.
+/// Joins a group from an invite link.
 ///
 /// Flow:
-///   1. Guide creates a session + team, copies invite link
-///   2. Client receives link (WhatsApp, AirDrop, SMS): skitak://join/<token>
-///      or https://server/join/<token>
-///   3. App opens, hits /api/enroll/<token> on the server
-///   4. Server returns: callsign, PKCS12 cert data, CA cert, server address
-///   5. App stores certs in Keychain, saves server/callsign, starts tracking
+///   1. The guide shares an invite link (see `InviteLink` for the formats)
+///   2. The link opens the app, or is pasted into the welcome screen
+///   3. The person confirms which server they are joining
+///   4. The app fetches a personal certificate from /api/skitak/enroll/<token>
+///   5. The certificate goes in the Keychain and the connection starts
 ///
+/// Step 3 matters: anyone can write a link that opens this app, and joining
+/// shares the phone's location with whichever server the link names.
 final class DeepLinkHandler: ObservableObject {
 
-    @Published var isEnrolling = false
+    @Published var pendingInvite: InviteLink?
+    @Published private(set) var isEnrolling = false
     @Published var enrollmentError: String?
-    @Published var didEnroll = false
 
-    func handle(_ url: URL, cotClient: CoTClient) {
-        // Accept both skitak://join/<token> and https://<host>/join/<token>
-        guard let token = extractToken(from: url),
-              let serverHost = extractHost(from: url) else { return }
+    private let session: URLSession
 
-        Task { @MainActor in
-            await enroll(token: token, serverHost: serverHost, cotClient: cotClient)
+    /// Ephemeral, so that the reply, which holds the phone's private key, is
+    /// never cached on disk
+    init(session: URLSession = URLSession(configuration: .ephemeral)) {
+        self.session = session
+    }
+
+    func handle(_ url: URL, knownServer: String?) {
+        receive(InviteLink.parse(url, knownServer: knownServer))
+    }
+
+    func handle(pastedText: String, knownServer: String?) {
+        receive(InviteLink.parse(pastedText, knownServer: knownServer))
+    }
+
+    private func receive(_ result: Result<InviteLink, InviteLink.ParseError>) {
+        switch result {
+        case .success(let invite):
+            enrollmentError = nil
+            pendingInvite = invite
+        case .failure(let error):
+            enrollmentError = error.localizedDescription
         }
     }
 
     @MainActor
-    private func enroll(token: String, serverHost: String, cotClient: CoTClient) async {
+    func accept(_ invite: InviteLink, cotClient: CoTClient) async -> Bool {
+        pendingInvite = nil
         isEnrolling = true
         enrollmentError = nil
+        defer { isEnrolling = false }
 
         do {
-            let payload = try await fetchEnrollmentPackage(token: token, host: serverHost)
-
-            // Import CA cert so we trust the server
-            if let caData = Data(base64Encoded: payload.caCertBase64) {
-                try CertificateManager.shared.importCACert(data: caData)
-            }
-
-            // Import client identity (PKCS12)
-            let clientP12 = Data(base64Encoded: payload.clientP12Base64)!
-            try CertificateManager.shared.importP12(data: clientP12, passphrase: payload.p12Passphrase)
-
-            // Persist config — prefer the server-declared CoT address
-            let cotHost = payload.serverAddress ?? serverHost
-            cotClient.callsign = payload.callsign
-            cotClient.teamName = payload.teamName
-            cotClient.serverAddress = cotHost
-            UserDefaults.standard.set(payload.callsign, forKey: "skitak.callsign")
-            UserDefaults.standard.set(payload.teamName, forKey: "skitak.team")
-            UserDefaults.standard.set(cotHost, forKey: "skitak.server")
-
-            // Connect
-            cotClient.connect(host: cotHost, port: UInt16(payload.serverPort ?? 8089))
-            didEnroll = true
-
+            let payload = try await fetchPayload(for: invite)
+            try Self.install(payload, invitedBy: invite.host, cotClient: cotClient)
+            return true
         } catch {
             enrollmentError = error.localizedDescription
+            return false
         }
-
-        isEnrolling = false
     }
 
-    // MARK: - Helpers
+    /// Store the certificates and point the CoT client at the server.
+    static func install(
+        _ payload: EnrollmentPayload,
+        invitedBy inviteHost: String,
+        cotClient: CoTClient
+    ) throws {
+        guard let caCert = Data(base64Encoded: payload.caCertBase64),
+              let clientP12 = Data(base64Encoded: payload.clientP12Base64) else {
+            throw EnrollError.badResponse
+        }
+        try CertificateManager.shared.importCACert(data: caCert)
+        try CertificateManager.shared.importP12(data: clientP12, passphrase: payload.p12Passphrase)
 
-    private func extractToken(from url: URL) -> String? {
-        // skitak://join/<token>  or  https://host/join/<token>
-        let components = url.pathComponents
-        guard let joinIndex = components.firstIndex(of: "join"),
-              joinIndex + 1 < components.count else { return nil }
-        return components[joinIndex + 1]
+        cotClient.configure(ServerConfiguration(
+            // Prefer the server's own address: it may differ from the one the
+            // invite was opened on, e.g. behind a proxy.
+            host: payload.serverAddress ?? inviteHost,
+            port: payload.serverPort.flatMap(UInt16.init(exactly:)) ?? 8089,
+            callsign: payload.callsign,
+            // TAK clients and the server expect one of TAK's colour names
+            // here, not the group's own name.
+            teamColor: payload.teamColor ?? "Cyan",
+            teamName: payload.teamName
+        ))
     }
 
-    private func extractHost(from url: URL) -> String? {
-        if url.scheme == "skitak" {
-            // Host stored in first path component for skitak:// scheme
-            return UserDefaults.standard.string(forKey: "skitak.server")
+    private func fetchPayload(for invite: InviteLink) async throws -> EnrollmentPayload {
+        guard let url = invite.enrollmentURL else { throw EnrollError.badResponse }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: url)
+        } catch {
+            throw EnrollError.unreachable(host: invite.host)
         }
-        return url.host
-    }
-
-    private func fetchEnrollmentPackage(token: String, host: String) async throws -> EnrollmentPayload {
-        let url = URL(string: "https://\(host)/api/skitak/enroll/\(token)")!
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw EnrollError.serverError
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200:
+            guard let payload = try? JSONDecoder().decode(EnrollmentPayload.self, from: data) else {
+                throw EnrollError.badResponse
+            }
+            return payload
+        case 410:
+            throw EnrollError.inviteUsed
+        default:
+            throw EnrollError.badResponse
         }
-        return try JSONDecoder().decode(EnrollmentPayload.self, from: data)
     }
 }
 
 struct EnrollmentPayload: Decodable {
     let callsign: String
     let teamName: String
+    let teamColor: String?
     let caCertBase64: String
     let clientP12Base64: String
     let p12Passphrase: String
-    let sessionId: String?
-    /// Authoritative CoT endpoint from the server (may differ from the URL
-    /// the invite was opened on, e.g. behind a proxy)
     let serverAddress: String?
     let serverPort: Int?
 }
 
 enum EnrollError: LocalizedError {
-    case serverError
-    var errorDescription: String? { "Could not reach the SkiTAK server. Check your link." }
+    case unreachable(host: String)
+    case inviteUsed
+    case badResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .unreachable(let host):
+            return "Could not reach \(host). Check your signal and try the link again."
+        case .inviteUsed:
+            return "This invite has expired or has already been used. Ask your guide for a new one."
+        case .badResponse:
+            return "The server's reply couldn't be used. Ask your guide for a new invite."
+        }
+    }
 }

@@ -37,7 +37,8 @@ final class CertificateManager {
             kSecClass as String:            kSecClassIdentity,
             kSecValueRef as String:         identity,
             kSecAttrLabel as String:        identityTag,
-            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlock,
+            // Readable while the screen is locked, but never copied to a backup
+            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -73,20 +74,38 @@ final class CertificateManager {
 
     /// Import the server CA cert so we trust the server's TLS certificate.
     func importCACert(data: Data) throws {
-        guard let cert = SecCertificateCreateWithData(nil, data as CFData) else {
+        guard let cert = Self.certificate(from: data) else {
             throw CertError.invalidCert
         }
         let query: [String: Any] = [
             kSecClass as String:            kSecClassCertificate,
             kSecValueRef as String:         cert,
             kSecAttrLabel as String:        "io.skitak.ca-cert",
-            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlock,
+            kSecAttrAccessible as String:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        SecItemDelete(query as CFDictionary)
+        // Remove any earlier server's CA, or it could be loaded instead
+        SecItemDelete([
+            kSecClass as String:     kSecClassCertificate,
+            kSecAttrLabel as String: "io.skitak.ca-cert",
+        ] as CFDictionary)
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess || status == errSecDuplicateItem else {
             throw CertError.saveFailed(status)
         }
+    }
+
+    /// The server sends PEM text (OpenTAKServer's ca.pem); iOS only reads the
+    /// DER bytes inside it.
+    static func certificate(from data: Data) -> SecCertificate? {
+        if let cert = SecCertificateCreateWithData(nil, data as CFData) { return cert }
+        guard let text = String(data: data, encoding: .utf8),
+              let begin = text.range(of: "-----BEGIN CERTIFICATE-----"),
+              let end = text.range(of: "-----END CERTIFICATE-----",
+                                   range: begin.upperBound..<text.endIndex),
+              let der = Data(base64Encoded: String(text[begin.upperBound..<end.lowerBound]),
+                             options: .ignoreUnknownCharacters)
+        else { return nil }
+        return SecCertificateCreateWithData(nil, der as CFData)
     }
 
     func loadCACert() -> SecCertificate? {
