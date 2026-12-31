@@ -57,7 +57,7 @@ git clone https://github.com/Sheer-elbow/SkiTAK /root/SkiTAK
 cd /root/SkiTAK
 make setup
 sed -i "s/^SERVER_HOSTNAME=.*/SERVER_HOSTNAME=$HOST/" docker/.env
-for name in POSTGRES_PASSWORD SECRET_KEY SECURITY_PASSWORD_SALT SKITAK_ADMIN_PASSWORD MUMBLE_SUPERUSER_PASSWORD; do
+for name in POSTGRES_PASSWORD SECRET_KEY SECURITY_PASSWORD_SALT OTS_CA_PASSWORD SKITAK_ADMIN_PASSWORD MUMBLE_SUPERUSER_PASSWORD; do
     sed -i "s/^$name=.*/$name=$(openssl rand -hex 24)/" docker/.env
 done
 chmod 600 docker/.env
