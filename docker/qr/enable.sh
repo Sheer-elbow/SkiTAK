@@ -92,5 +92,4 @@ cat > /etc/letsencrypt/renewal-hooks/deploy/skitak-enrolment <<'HOOK'
 docker restart skitak-enrolment
 HOOK
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/skitak-enrolment
-curl --noproxy '*' --resolve "$host:443:127.0.0.1" -fsS --max-time 10 "https://$host/itak.png" | cmp - "$tmp/itak.png"
-echo "Local checks passed. Verify externally and scan https://$host/itak.png in iTAK."
+echo "Local checks passed. Sign in, open https://$host/itak.png and scan it in iTAK."

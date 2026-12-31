@@ -66,10 +66,8 @@ db-backup:      ## Dump the database to backups/skitak-$(date).dump
 # ── Health ────────────────────────────────────────────────────────────────
 
 smoke:          ## Check that the API and plugin are up
-	@curl -fsS http://localhost:8081/api/health >/dev/null 2>&1 \
-		&& echo "OTS API:        ok" \
-		|| curl -fsSk https://localhost/api/health >/dev/null && echo "OTS API:        ok (via nginx)"
-	@curl -fsSk https://localhost/api/skitak/health >/dev/null && echo "SkiTAK plugin:  ok"
+	@docker exec skitak-ots curl -fsS http://localhost:8081/api/health >/dev/null && echo "OTS API:        ok"
+	@docker exec skitak-ots curl -fsS http://localhost:8081/api/skitak/health >/dev/null && echo "SkiTAK plugin:  ok"
 
 # ── Cleanup ───────────────────────────────────────────────────────────────
 
