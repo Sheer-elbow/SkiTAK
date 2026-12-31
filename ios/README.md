@@ -1,89 +1,104 @@
-# SkiTAK iOS App
+# SkiTAK iPhone app
 
-Thin SwiftUI native wrapper providing:
-- **Background location** — CLLocationManager keeps tracking when screen locks
-- **CoT client** — sends GPS positions over TLS to the SkiTAK server (port 8089)
-- **mTLS** — client certificate stored in the iOS Keychain (Secure Enclave)
-- **WKWebView shell** — loads the React dashboard from your server
-- **Deep link onboarding** — `skitak://join/<token>` auto-installs certs and connects
-- **Emergency SOS** — one-tap CoT emergency beacon + critical APNs notification
-- **JS bridge** — web app can call native PTT, SOS, share sheet
+A native app that joins a SkiTAK server as a TAK client, so its users appear
+in the same live group as people on iTAK and ATAK.
 
-## Requirements
+What it does today:
 
-- Xcode 16+
-- iOS 17+ deployment target
-- Apple Developer account (for device testing and background location entitlement)
+- **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
+  touring routes
+- **Your group**, live, including people on iTAK and ATAK, and any SOS they send
+- **Height and slope** of any point you tap, in France and in Piedmont, Italy
+- **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
+- **Shares position**, including with the screen locked, and can be paused
+- **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
+- **SOS** to the group, with a clear "not sent yet" state and a cancel button
+- **Guide dashboard**: a link that opens it in Safari, for people with a guide login
 
-## Setting Up the Xcode Project
+Maps, heights and other people's positions need a signal for now. Weather,
+avalanche bulletins, saved areas, push-to-talk and alerts pushed from the
+server are not built yet.
 
-The project file is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+## Put it on your iPhone
+
+You need a Mac with Xcode 16 or later, and an iPhone on iOS 17 or later. A free
+Apple ID is enough to try it on your own phone. Sharing it through TestFlight
+needs a paid Apple developer account.
+
+1. Generate and open the project:
+
+   ```bash
+   brew install xcodegen
+   cd ios
+   xcodegen generate
+   open SkiTAK.xcodeproj
+   ```
+
+2. In Xcode, select the **SkiTAK** target, open **Signing & Capabilities** and
+   choose your **Team**. If Xcode says the bundle identifier is taken, change
+   `io.skitak.app` to something of your own.
+3. Connect the iPhone, choose it at the top of the window, and press Run. The
+   phone asks you to turn on Developer Mode, and to trust your Apple ID under
+   Settings > General > VPN & Device Management, the first time.
+4. In the SkiTAK dashboard, start a session, add a team and copy its invite link.
+5. Paste that `https://…/join/…` link into the app. Allow location access and
+   keep Precise Location on.
+
+An invite works once and lasts 24 hours. The invite page's **Open in SkiTAK
+App** button needs a server running the version of `join.py` in this repository;
+pasting the link works with older servers too.
+
+With a free Apple ID, Xcode has to reinstall the app every 7 days.
+
+## How it fits together
+
+| Part | Job |
+|---|---|
+| `App/AppModel` | Ties location, connection and SOS together |
+| `DeepLink/` | Reads invite links, confirms the server, fetches the certificate |
+| `App/MapScreen` | The main screen: the map and everything on top of it |
+| `Map/` | Map sources (`MapLayers`), the MapLibre view, height and slope (`Terrain`) |
+| `Group/` | Reads other people's positions and SOS from the server's events |
+| `Location/` | GPS, which fixes to send (`SendPolicy`), CoT messages (`CoTBuilder`) |
+| `Network/CoTClient` | TLS connection to port 8089, reconnecting, sending in order |
+| `Network/EventQueue` | Unsent events, saved to disk; SOS first and never dropped |
+
+The map is drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native),
+which Xcode downloads the first time you open the project. Its layers match the
+web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
+together. Heights come straight from IGN, France's mapping agency, and from
+Regione Piemonte for Italy, with no key.
+
+Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
+from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard
+doesn't have it. Close to the border it overlaps the French layer, so colours
+there look stronger.
+
+The server takes a connection's identity from its first event, so the client
+always sends a position (or a "no fix yet" event) before an SOS.
+
+## Tests
+
+CI builds the app for iPhone and runs the tests in the simulator on every pull
+request. To run the connection tests yourself:
 
 ```bash
-brew install xcodegen
-cd ios
-xcodegen generate
-open SkiTAK.xcodeproj
+python3 ios/test-server.py /tmp/skitak-test &
+TEST_RUNNER_SKITAK_TEST_PAYLOAD=/tmp/skitak-test/payload.json \
+  xcodebuild test -project ios/SkiTAK.xcodeproj -scheme SkiTAK \
+  -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-Then in Xcode → Target → Signing & Capabilities:
+Changes to the app also get a recorded walkthrough in the simulator: look for
+**walkthrough** under Artifacts on the "iPhone app walkthrough" run.
 
-1. Select your development **Team** (signing is set to Automatic)
-2. Edit `SkiTAK/SkiTAK.entitlements` — replace `skitak.yourdomain.com`
-   with your real domain for HTTPS deep links (or remove the associated
-   domains entry while testing with the `skitak://` scheme only)
+Locked-screen tracking and battery use can only be checked on a real iPhone.
 
-Background modes, location permission strings, and the URL scheme are already
-configured in `SkiTAK/Info.plist`; push + associated domains live in the
-entitlements file.
+## Known limits
 
-## Testing Against a Local Server
-
-Run the Docker Compose stack (`make dev`) and make sure the Mac and the
-iPhone share a network. Create a session + invite via the dashboard, then
-open the invite link on the phone — enrollment installs the certificate into
-the Keychain and connects to port 8089. Test on a **physical device**:
-background location does not behave realistically in the simulator.
-
-## Offline Behaviour
-
-`EventQueue` persists undeliverable CoT events to disk: position updates are
-kept up to the most recent 500, and emergency (SOS) events are never dropped.
-The queue is flushed in order whenever the TLS connection comes back, and an
-SOS triggered while offline also forces an immediate reconnect attempt.
-
-## Distribution
-
-- **Internal testing**: TestFlight (guide devices, internal team)
-- **Client distribution**: TestFlight public link or Ad Hoc profile
-
-For commercial distribution, a separate "SkiTAK Client" target with a
-simplified UI (no guide features) would be App Store appropriate.
-
-## Architecture Notes
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  ContentView                                                │
-│  ├── OnboardingView (if not enrolled)                       │
-│  └── WebViewContainer (WKWebView → React dashboard)         │
-│      └── statusBar (connection indicator + SOS button)      │
-└────────────────────┬────────────────────────────────────────┘
-                     │ reads/writes
-┌────────────────────▼────────────────────────────────────────┐
-│  LocationManager (CLLocationManager)                        │
-│  └── onLocation callback                                    │
-│           │ CLLocation                                      │
-│           ▼                                                 │
-│  CoTClient (NWConnection TLS → port 8089)                   │
-│  └── CoTBuilder.saEvent() → CoT XML → TCP stream            │
-└─────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────┐
-│  DeepLinkHandler                                            │
-│  └── skitak://join/<token>                                  │
-│      → fetch /api/skitak/enroll/<token>                     │
-│      → CertificateManager.importP12()  (Keychain)          │
-│      → CoTClient.connect()                                  │
-└─────────────────────────────────────────────────────────────┘
-```
+- Someone appears on the map when their phone next reports, which takes up to
+  30 seconds after you join.
+- Slope is averaged over 25 m, so short steep steps can be missed.
+- The offline queue keeps the latest 500 positions, about 8 minutes of fast
+  skiing. Older ones are dropped.
+- If iOS or the user closes the app, sharing stops until it is opened again.

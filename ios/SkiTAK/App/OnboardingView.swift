@@ -1,75 +1,80 @@
 import SwiftUI
 
-/// Shown when the app has no server configured.
-/// Guides the user to either scan a QR code or tap an invite link.
+/// Shown until the phone has joined a group.
 struct OnboardingView: View {
+    @EnvironmentObject var cotClient: CoTClient
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
+    @State private var pastedLink = ""
+
     var body: some View {
-        ZStack {
-            Color(red: 0.06, green: 0.07, blue: 0.09).ignoresSafeArea()
-
+        ScrollView {
             VStack(spacing: 32) {
-                Spacer()
-
-                // Logo
                 VStack(spacing: 8) {
                     Image(systemName: "map.fill")
                         .font(.system(size: 56))
                         .foregroundStyle(.blue)
                     Text("SkiTAK")
-                        .font(.system(size: 36, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.largeTitle.bold())
                     Text("Outdoor group awareness")
                         .font(.subheadline)
                         .foregroundStyle(.gray)
                 }
+                .padding(.top, 60)
 
-                Spacer()
-
-                // Instructions
                 VStack(alignment: .leading, spacing: 20) {
                     InstructionRow(
                         icon: "link",
-                        title: "Join a session",
-                        body: "Ask your guide for an invite link or QR code. Tap it to set up automatically."
+                        title: "Join a group",
+                        detail: "Ask your guide for an invite link, then tap it or paste it below."
                     )
                     InstructionRow(
                         icon: "location.fill",
                         title: "Allow location access",
-                        body: "Choose "Always" so SkiTAK can track you in the background."
+                        detail: "Keep Precise Location on. SkiTAK keeps sharing while your screen is locked."
                     )
                     InstructionRow(
                         icon: "antenna.radiowaves.left.and.right",
                         title: "You're live",
-                        body: "Your guide can see your position on the map in real time."
+                        detail: "Your guide and group can see where you are. You can pause sharing at any time."
                     )
                 }
-                .padding(.horizontal, 28)
 
-                Spacer()
+                VStack(spacing: 12) {
+                    TextField("https://your-server/join/…", text: $pastedLink)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(join)
+                    Button("Join", action: join)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pastedLink.isEmpty)
 
-                if let error = deepLinkHandler.enrollmentError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal)
-                        .multilineTextAlignment(.center)
+                    if let error = deepLinkHandler.enrollmentError {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-
-                Text("Waiting for invite link…")
-                    .font(.footnote)
-                    .foregroundStyle(.gray)
-                    .padding(.bottom, 40)
             }
+            .padding(.horizontal, 28)
         }
+        .foregroundStyle(.white)
+    }
+
+    private func join() {
+        deepLinkHandler.handle(
+            pastedText: pastedLink, knownServer: cotClient.configuration?.host
+        )
     }
 }
 
 private struct InstructionRow: View {
     let icon: String
     let title: String
-    let body: String
+    let detail: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -78,11 +83,9 @@ private struct InstructionRow: View {
                 .foregroundStyle(.blue)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(body)
-                    .font(.system(size: 13))
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.footnote)
                     .foregroundStyle(.gray)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -1,0 +1,140 @@
+import CoreLocation
+import SwiftUI
+
+/// About the person or place last tapped on the map
+struct SelectionCard: View {
+    @EnvironmentObject var group: GroupStore
+    @EnvironmentObject var locationManager: LocationManager
+
+    let selection: MapSelection
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top) {
+            switch selection {
+            case .person(let id):
+                TimelineView(.periodic(from: .now, by: 5)) { timeline in
+                    person(id, now: timeline.date)
+                }
+            case .point(let latitude, let longitude):
+                let point = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                PointDetails(point: point, distance: distance(to: point))
+            }
+            Spacer(minLength: 8)
+            Button(action: onClose) {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Close")
+        }
+        .padding(.leading, 14)
+        .padding(.bottom, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder
+    private func person(_ id: String, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let person = group.people[id] {
+                Text(person.callsign).font(.headline)
+                Text(seen(person, now: now))
+                    .foregroundStyle(person.isOutOfDate(at: now) ? .orange : .secondary)
+                Text(facts(about: person)).foregroundStyle(.secondary)
+            } else if let alert = group.alerts[id] {
+                Text("SOS from \(alert.callsign)").font(.headline)
+                if let point = alert.coordinate, let distance = distance(to: point) {
+                    Text(distance).foregroundStyle(.secondary)
+                } else {
+                    Text("Sent without a position").foregroundStyle(.secondary)
+                }
+            } else {
+                Text("No longer in the group").foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 12)
+    }
+
+    private func seen(_ person: GroupStore.Person, now: Date) -> String {
+        let seconds = max(0, now.timeIntervalSince(person.lastSeen))
+        let age: String
+        switch seconds {
+        case ..<60:   age = "less than a minute ago"
+        case ..<3600: age = "\(Int(seconds / 60)) min ago"
+        default:      age = "at \(person.lastSeen.formatted(date: .omitted, time: .shortened))"
+        }
+        return person.isOutOfDate(at: now) ? "Last seen here \(age)" : "Here \(age)"
+    }
+
+    private func facts(about person: GroupStore.Person) -> String {
+        var facts: [String] = []
+        if let distance = distance(to: person.coordinate) { facts.append(distance) }
+        if let speed = person.speed, speed >= 0.5 { facts.append("\(Int((speed * 3.6).rounded())) km/h") }
+        if let battery = person.battery { facts.append("\(battery)% battery") }
+        return facts.joined(separator: " · ")
+    }
+
+    private func distance(to point: CLLocationCoordinate2D) -> String? {
+        guard let own = locationManager.location else { return nil }
+        let metres = own.distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude))
+        return "\(Distance.text(metres)) from you"
+    }
+}
+
+/// Height and slope of a tapped point
+private struct PointDetails: View {
+    let point: CLLocationCoordinate2D
+    let distance: String?
+
+    @State private var terrain: Result<Terrain, Error>?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch terrain {
+            case nil:
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Looking up the height…")
+                }
+            case .success(let terrain)?:
+                Text("\(Int(terrain.height.rounded()).formatted()) m high").font(.headline)
+                slope(terrain)
+                if let distance { Text(distance).foregroundStyle(.secondary) }
+                Text("Averaged over 25 m, so short steep steps can be missed. This is not a sign that a slope is safe.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .failure(let error)?:
+                Text(error.localizedDescription)
+                if let distance { Text(distance).foregroundStyle(.secondary) }
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("point-details")
+        .task(id: "\(point.latitude),\(point.longitude)") {
+            terrain = nil
+            do {
+                terrain = .success(try await TerrainService.lookUp(point))
+            } catch is CancellationError {
+                // Another point was tapped
+            } catch {
+                terrain = .failure(error)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func slope(_ terrain: Terrain) -> some View {
+        HStack(spacing: 6) {
+            if let band = terrain.band {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color(UIColor(rgb: band.colour)))
+                    .frame(width: 12, height: 12)
+            }
+            Text(terrain.isNearlyFlat
+                ? "Nearly flat"
+                : "\(Int(terrain.slope.rounded()))° slope, facing \(terrain.facing)")
+        }
+    }
+}
