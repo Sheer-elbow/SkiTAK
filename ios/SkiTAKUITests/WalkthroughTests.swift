@@ -38,10 +38,10 @@ final class WalkthroughTests: XCTestCase {
         pause(8)  // for the map's pictures to load
         picture("map-with-group")
 
+        chatAndShareAPoint()
         chooseLayers()
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
-        chatAndShareAPoint()
 
         // Keeps sharing while another app, or none, is on screen
         XCUIDevice.shared.press(.home)
@@ -76,32 +76,6 @@ final class WalkthroughTests: XCTestCase {
         picture("paused")
     }
 
-    private func chooseLayers() {
-        app.buttons["Map layers"].tap()
-        let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
-        XCTAssertTrue(slopes.waitForExistence(timeout: 20))
-        picture("layers")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch.tap()
-        slopes.switches.firstMatch.exists ? slopes.switches.firstMatch.tap() : slopes.tap()
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["over 45°"].waitForExistence(timeout: 20))
-        pause(8)
-        picture("french-map-with-slopes")
-    }
-
-    private func visitItaly() {
-        app.buttons["Map layers"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OpenTopoMap'")).firstMatch.tap()
-        let italy = app.buttons["Milky Way (Via Lattea)"]
-        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
-        italy.tap()
-        pause(8)
-        picture("milky-way")
-        lookUpAPoint(named: "milky-way-height-and-slope")
-        app.buttons["Show my position"].tap()
-        pause(3)
-    }
-
     private func chatAndShareAPoint() {
         app.buttons["Chat"].tap()
         XCTAssertTrue(app.staticTexts["Lunch at one?"].waitForExistence(timeout: 20))
@@ -126,6 +100,32 @@ final class WalkthroughTests: XCTestCase {
         question.buttons["Share with Family"].tap()
         pause(3)
         picture("shared-point")
+    }
+
+    private func chooseLayers() {
+        app.buttons["Map layers"].tap()
+        let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
+        XCTAssertTrue(slopes.waitForExistence(timeout: 20))
+        picture("layers")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch.tap()
+        slopes.switches.firstMatch.exists ? slopes.switches.firstMatch.tap() : slopes.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["over 45°"].waitForExistence(timeout: 20))
+        pause(8)
+        picture("french-map-with-slopes")
+    }
+
+    private func visitItaly() {
+        app.buttons["Map layers"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OpenTopoMap'")).firstMatch.tap()
+        let italy = app.buttons["Milky Way (Via Lattea)"]
+        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
+        italy.tap()
+        pause(8)
+        picture("milky-way")
+        lookUpAPoint(named: "milky-way-height-and-slope")
+        app.buttons["Show my position"].tap()
+        pause(3)
     }
 
     private func lookUpAPoint(named name: String) {
