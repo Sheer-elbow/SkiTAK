@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
-from skitak.clients import _fetch_client, assign_clients, list_clients
+from skitak.clients import _fetch_client, assign_clients, get_client, list_clients
 from skitak.groups import create_device_user
 from skitak.ingest import ingest_position
 from skitak.sessions import create_session, create_team, end_session, start_session
@@ -153,3 +153,39 @@ def test_session_records_an_assigned_phone_that_enrolled_by_qr(app, devices):
 
     end_session(devices, sid)
     assert ingest_position(devices, _position("TAKAWARE", "Alpha", 45.1, 1)) is False
+
+
+def test_a_renamed_phone_is_still_recorded_and_others_are_not(app, devices):
+    cid = _client(devices, "Alpha")
+    _client(devices, "Lanky")
+    _device(devices, create_device_user("Alpha"), "ITAK", SEEN, callsign="Gaz")
+    _device(devices, create_device_user("Lanky"), "OTHER", SEEN)
+    sid, tid = _running_session(devices)
+    _assign(app, sid, tid, cid)
+
+    assert ingest_position(devices, _position("ITAK", "Gaz", 45.0, 0)) is True
+    # Only the account counts: calling yourself Alpha does not make you Alpha
+    assert ingest_position(devices, _position("OTHER", "Alpha", 45.0, 0)) is False
+
+
+def test_ending_a_session_updates_the_clients_totals_once(app, devices):
+    cid = _client(devices, "Alpha")
+    alpha = create_device_user("Alpha")
+    _device(devices, alpha, "TAKAWARE", SEEN)
+    _device(devices, alpha, "ITAK", SEEN, callsign="Gaz")
+    for _ in range(2):
+        sid, tid = _running_session(devices)
+        _assign(app, sid, tid, cid)
+        for uid, name in (("TAKAWARE", "Alpha"), ("ITAK", "Gaz")):  # both apps on one phone
+            ingest_position(devices, _position(uid, name, 45.00, 0))
+            ingest_position(devices, _position(uid, name, 45.01, 1))  # about 1.11 km north
+        end_session(devices, sid)
+        end_session(devices, sid)
+
+    client = _fetch_client(devices, cid)
+    assert client["total_sessions"] == 2
+    assert client["total_distance_km"] == pytest.approx(2.22, abs=0.02)
+
+    with app.test_request_context():
+        history = get_client.__wrapped__(str(cid)).get_json()["sessions"]
+    assert [float(s["distance_km"]) for s in history] == pytest.approx([1.11, 1.11], abs=0.01)

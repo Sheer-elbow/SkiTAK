@@ -15,6 +15,7 @@ import {
   startSession,
   uploadRoute,
 } from '@/api'
+import { clientsApi } from '@/api/clients'
 import { useStore } from '@/store'
 import { ACTIVITY_LABELS, TEAM_COLORS, type Session, type Team, type TeamColor } from '@/types'
 import clsx from 'clsx'
@@ -199,10 +200,8 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
           <p className="text-xs text-gray-500">No teams yet — add one below</p>
         )}
         {teams.map((team) => (
-          <div
-            key={team.id}
-            className="flex items-center justify-between bg-surface-raised rounded-lg px-3 py-2"
-          >
+          <div key={team.id} className="bg-surface-raised rounded-lg px-3 py-2 space-y-2">
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div
                 className="w-3 h-3 rounded-full flex-shrink-0"
@@ -218,6 +217,8 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
             >
               Invite
             </button>
+          </div>
+          <AddClient sessionId={session.id} team={team} />
           </div>
         ))}
       </div>
@@ -278,6 +279,55 @@ function ActiveSessionView({ session, onEnd }: { session: Session; onEnd: () => 
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Put a client whose phone is already enrolled into a team — no new invite needed. */
+function AddClient({ sessionId, team }: { sessionId: string; team: Team }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const { data: clients = [] } = useQuery({ queryKey: ['clients'], queryFn: clientsApi.list })
+  const enrolled = clients.filter((c) => c.has_enrolled)
+  if (enrolled.length === 0) return null
+
+  async function handleAdd(clientId: string) {
+    const client = enrolled.find((c) => c.id === clientId)
+    if (!client) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const { assigned } = await clientsApi.assign({
+        client_ids: [client.id],
+        session_id: sessionId,
+        team_id: team.id,
+        team_name: team.name,
+        team_color: team.color,
+      })
+      if (assigned.length === 0) throw new Error()
+      setMessage(`${client.display_name} added. Recording starts when their phone next reports.`)
+    } catch {
+      setMessage(`Could not add ${client.display_name}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <select
+        value=""
+        disabled={busy}
+        onChange={(e) => handleAdd(e.target.value)}
+        aria-label={`Add an enrolled client to ${team.name}`}
+        className="w-full bg-surface border border-surface-border rounded-md px-2 py-1 text-xs text-gray-300"
+      >
+        <option value="">Add an enrolled client…</option>
+        {enrolled.map((c) => (
+          <option key={c.id} value={c.id}>{c.display_name} ({c.callsign})</option>
+        ))}
+      </select>
+      {message && <p className="text-xs text-gray-400 mt-1">{message}</p>}
     </div>
   )
 }

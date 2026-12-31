@@ -3,9 +3,12 @@ Track ingestion — consumes OpenTAKServer's `firehose` RabbitMQ exchange
 (every CoT event, published as JSON {"uid": ..., "cot": "<event .../>"}) and
 stores position updates as PostGIS track points.
 
-A device is attributed to a session/team by its callsign: enrollment records
-the callsign on the invite token, so any position sent while the token's
-session is running (started_at set, ended_at null) is stored against it.
+A position is stored while its session is running (started_at set, ended_at
+null). A device belongs to a session if either
+  - it redeemed one of the session's invites, matched by callsign, or
+  - the guide added its client to the session. That covers phones enrolled by
+    QR code, which never redeem an invite. They are matched by the OTS account
+    the device signed in with, since people can rename themselves in the app.
 """
 from __future__ import annotations
 
@@ -87,22 +90,32 @@ def parse_cot_position(cot_xml: str) -> dict[str, Any] | None:
 
 
 def resolve_active_membership(
-    db_session: Session, callsign: str
+    db_session: Session, callsign: str, tak_uid: str | None = None
 ) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """(session_id, team_id) for a callsign enrolled into a running session."""
+    """(session_id, team_id) for a device taking part in a running session."""
     row = db_session.execute(
         text("""
-            SELECT it.session_id, it.team_id
-            FROM skitak_invite_tokens it
-            JOIN skitak_sessions s ON s.id = it.session_id
-            WHERE it.callsign = :callsign
-              AND it.used_at IS NOT NULL
-              AND s.started_at IS NOT NULL
+            SELECT m.session_id, m.team_id
+            FROM (
+                SELECT it.session_id, it.team_id, it.used_at AS since
+                FROM skitak_invite_tokens it
+                WHERE it.callsign = :callsign
+                  AND it.used_at IS NOT NULL
+                UNION ALL
+                SELECT sc.session_id, sc.team_id, NULL
+                FROM skitak_session_clients sc
+                JOIN skitak_clients c ON c.id = sc.client_id
+                JOIN "user" u ON u.username = c.callsign
+                JOIN euds e ON e.user_id = u.id
+                WHERE e.uid = :tak_uid
+            ) m
+            JOIN skitak_sessions s ON s.id = m.session_id
+            WHERE s.started_at IS NOT NULL
               AND s.ended_at IS NULL
-            ORDER BY it.used_at DESC
+            ORDER BY m.since DESC NULLS LAST, s.started_at DESC
             LIMIT 1
         """),
-        {"callsign": callsign},
+        {"callsign": callsign, "tak_uid": tak_uid},
     ).first()
     return (row[0], row[1]) if row else None
 
@@ -117,7 +130,7 @@ def ingest_position(
     if not callsign:
         return False
 
-    membership = resolve_active_membership(db_session, callsign)
+    membership = resolve_active_membership(db_session, callsign, position.get("uid"))
     if membership is None:
         return False
     session_id, team_id = membership
@@ -154,7 +167,7 @@ class TrackIngestWorker:
         self._app = app
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._cache: dict[str, tuple[Any, float]] = {}
+        self._cache: dict[tuple[str, str | None], tuple[Any, float]] = {}
         with app.app_context():
             from opentakserver.extensions import db
 
@@ -227,24 +240,24 @@ class TrackIngestWorker:
             position = parse_cot_position(payload.get("cot", ""))
             if position is None:
                 return
-            if not self._cached_is_active(position.get("callsign")):
+            if not self._cached_is_active(position.get("callsign"), position.get("uid")):
                 return
             with Session(self._engine) as db_session:
                 ingest_position(db_session, position, geofence_monitor=self._geofence_monitor)
         except Exception as e:
             logger.error(f"SkiTAK: failed to ingest track point: {e}")
 
-    def _cached_is_active(self, callsign: str | None) -> bool:
+    def _cached_is_active(self, callsign: str | None, tak_uid: str | None) -> bool:
         """Cheap pre-filter so non-session traffic doesn't hit the DB per event."""
         if not callsign:
             return False
         now = time.monotonic()
-        cached = self._cache.get(callsign)
+        cached = self._cache.get((callsign, tak_uid))
         if cached is not None and cached[1] > now:
             return cached[0]
         with Session(self._engine) as db_session:
-            active = resolve_active_membership(db_session, callsign) is not None
-        self._cache[callsign] = (active, now + MAPPING_CACHE_TTL_S)
+            active = resolve_active_membership(db_session, callsign, tak_uid) is not None
+        self._cache[(callsign, tak_uid)] = (active, now + MAPPING_CACHE_TTL_S)
         if len(self._cache) > 4096:
             self._cache = {k: v for k, v in self._cache.items() if v[1] > now}
         return active

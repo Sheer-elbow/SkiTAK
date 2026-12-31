@@ -115,8 +115,9 @@ def get_client(client_id: str):
         return jsonify({"error": "Client not found"}), 404
 
     # Session history. Distances are computed from per-point deltas in a CTE,
-    # partitioned by session — LAG can't live inside SUM, and without the
-    # partition the last point of one session would chain into the next.
+    # partitioned by session and device — LAG can't live inside SUM, and without
+    # the partition the last point of one track would chain into the next.
+    # Two apps on one client count once, by the device that went furthest.
     sessions = db.session.execute(text("""
         WITH pts AS (
             SELECT
@@ -125,28 +126,36 @@ def get_client(client_id: str):
                 ST_Distance(
                     tp.location,
                     LAG(tp.location) OVER (
-                        PARTITION BY tp.session_id ORDER BY tp.recorded_at
+                        PARTITION BY tp.session_id, tp.tak_uid ORDER BY tp.recorded_at
                     )
-                ) AS dist_m
+                ) AS dist_m,
+                tp.tak_uid
             FROM skitak_track_points tp
-            WHERE tp.tak_uid = (SELECT tak_uid FROM skitak_clients WHERE id = :client_id)
+            JOIN euds e ON e.uid = tp.tak_uid
+            JOIN "user" u ON u.id = e.user_id
+            WHERE u.username = :callsign
+        ),
+        device AS (
+            SELECT session_id, SUM(dist_m) AS dist_m, MAX(speed_ms) AS speed_ms
+            FROM pts
+            GROUP BY session_id, tak_uid
         )
         SELECT
             s.id, s.name, s.activity_type, s.started_at, s.ended_at,
             t.name AS team_name, t.color AS team_color,
-            ROUND((COALESCE(SUM(p.dist_m), 0) / 1000.0)::numeric, 2) AS distance_km,
+            ROUND((COALESCE(MAX(p.dist_m), 0) / 1000.0)::numeric, 2) AS distance_km,
             MAX(p.speed_ms) * 3.6 AS max_speed_kph
         FROM skitak_session_clients sc
         JOIN skitak_sessions s  ON s.id = sc.session_id
         JOIN skitak_teams t     ON t.id = sc.team_id
-        LEFT JOIN pts p         ON p.session_id = sc.session_id
+        LEFT JOIN device p      ON p.session_id = sc.session_id
         WHERE sc.client_id = :client_id
           AND s.ended_at IS NOT NULL
         GROUP BY s.id, s.name, s.activity_type, s.started_at, s.ended_at,
                  t.name, t.color
         ORDER BY s.started_at DESC
         LIMIT 20
-    """), {"client_id": cid}).mappings().all()
+    """), {"client_id": cid, "callsign": client["callsign"]}).mappings().all()
 
     return jsonify({
         **serialise(client),
