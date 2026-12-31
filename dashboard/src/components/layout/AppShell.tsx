@@ -45,7 +45,7 @@ export function AppShell() {
           )}
           <button
             onClick={handleLogout}
-            className="text-xs text-gray-500 hover:text-gray-200 px-2 py-1 whitespace-nowrap"
+            className="text-xs text-gray-500 hover:text-gray-200 px-1 sm:px-2 py-1 whitespace-nowrap"
           >
             Sign out
           </button>
@@ -118,7 +118,7 @@ function NavLink({ to, label, active }: { to: string; label: string; active: boo
     <Link
       to={to}
       className={clsx(
-        'px-2 sm:px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors',
+        'px-1.5 sm:px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors',
         active
           ? 'bg-surface-raised text-white'
           : 'text-gray-400 hover:text-white hover:bg-surface-raised',
