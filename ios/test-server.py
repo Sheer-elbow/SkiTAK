@@ -11,8 +11,9 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18090  drops its first connection, then normal
     18091  certificate from a CA the phone doesn't know
     18093  another member's certificate, posing as the server
-    18092  normal, with two other people in the group. One of them sends an SOS
-           once the phone has cancelled its own
+    18092  normal, with two other people in the group, who have sent a message
+           and shared a point. One of them sends an SOS once the phone has
+           cancelled its own
     18443  the invite page's enrolment reply, over HTTPS, for any token
 
 Each event received is acknowledged with one naming who sent what.
@@ -93,15 +94,29 @@ class Handler(socketserver.BaseRequestHandler):
                 )
 
 
-def group_event(uid, name, kind, lat, lon, detail):
+def group_event(uid, name, kind, lat, lon, detail, endpoint=' endpoint="*:-1:stcp"'):
     def stamp(seconds):
         return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + seconds))
     return (
         f'<event how="m-g" stale="{stamp(300)}" start="{stamp(0)}" time="{stamp(0)}"'
         f' type="{kind}" uid="{uid}" version="2.0">'
         f'<point ce="5.0" hae="2450.0" lat="{lat:.6f}" le="8.0" lon="{lon:.6f}"/>'
-        f'<detail><contact callsign="{name}" endpoint="*:-1:stcp"/>{detail}</detail></event>'
+        f'<detail><contact callsign="{name}"{endpoint}/>{detail}</detail></event>'
     ).encode()
+
+
+def catch_up():
+    """What server/skitak/sharing.py answers to t-x-skitak."""
+    dest = '<marti><dest group="skitak-1"/></marti>'
+    yield group_event("skitak-teams", "", "t-x-skitak", 0, 0, (
+        '<team id="skitak-1" name="Family" color="Orange"/>'
+        '<team id="skitak-2" name="Fast group" color="Cyan"/><item uid="TEST-LUNCH"/>'), "")
+    yield group_event("GeoChat.TEST-1.All Chat Rooms.1", "", "b-t-f", 0, 0, (
+        '<__chat id="All Chat Rooms" chatroom="All Chat Rooms" senderCallsign="SwiftHare22">'
+        '<chatgrp uid0="TEST-1" uid1="All Chat Rooms" id="All Chat Rooms"/></__chat>'
+        f"<remarks>Lunch at one?</remarks>{dest}"), "")
+    yield group_event("TEST-LUNCH", "Lunch", "b-m-p-s-m", 45.4562, 6.9022, (
+        f'<link uid="TEST-1" parent_callsign="SwiftHare22" relation="p-p"/>{dest}'), "")
 
 
 class GroupHandler(socketserver.BaseRequestHandler):
@@ -123,6 +138,10 @@ class GroupHandler(socketserver.BaseRequestHandler):
                 end += len(b"</event>")
                 event, received = received[:end], received[end:]
                 print(event.decode(), flush=True)
+                if b'type="t-x-skitak"' in event:
+                    self.request.sendall(b"".join(catch_up()))
+                if b"<__skitak/>" in event:  # the sender's own copy, to confirm it
+                    self.request.sendall(event[event.index(b"<event"):])
                 if b'type="b-a-o-can"' in event:
                     sos_until = time.time() + 25
                     self.request.sendall(group_event(

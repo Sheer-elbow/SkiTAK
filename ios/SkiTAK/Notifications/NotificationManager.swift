@@ -8,13 +8,14 @@ enum NotificationManager {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    static func show(title: String, body: String) {
+    /// A notification replaces an earlier one with the same ID
+    static func show(title: String, body: String, id: String = UUID().uuidString) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            UNNotificationRequest(identifier: id, content: content, trigger: nil)
         )
     }
 }

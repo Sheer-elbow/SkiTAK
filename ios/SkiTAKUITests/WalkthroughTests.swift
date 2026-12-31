@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the app as a new member of a group would: joining, the map, an SOS, saving a picture of each screen. Needs
+/// Uses the app as a new member of a group would: joining, the map, chat, an SOS, saving a picture of each screen. Needs
 /// `ios/test-server.py`, as set up in .github/workflows/ios-walkthrough.yml.
 final class WalkthroughTests: XCTestCase {
 
@@ -41,6 +41,7 @@ final class WalkthroughTests: XCTestCase {
         chooseLayers()
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
+        chatAndShareAPoint()
 
         // Keeps sharing while another app, or none, is on screen
         XCUIDevice.shared.press(.home)
@@ -99,6 +100,32 @@ final class WalkthroughTests: XCTestCase {
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)
+    }
+
+    private func chatAndShareAPoint() {
+        app.buttons["Chat"].tap()
+        XCTAssertTrue(app.staticTexts["Lunch at one?"].waitForExistence(timeout: 20))
+        let message = app.descendants(matching: .any)["message"].firstMatch
+        message.tap()
+        message.typeText("See you there")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 20))
+        picture("chat")
+        XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
+        app.buttons["Done"].firstMatch.tap()
+
+        app.otherElements["map"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
+        let share = app.buttons["Share this point"]
+        XCTAssertTrue(share.waitForExistence(timeout: 20))
+        share.tap()
+        let question = app.alerts["Share this point"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        question.textFields.firstMatch.typeText("Meet here")
+        picture("share-a-point")
+        question.buttons["Share with Family"].tap()
+        pause(3)
+        picture("shared-point")
     }
 
     private func lookUpAPoint(named name: String) {

@@ -6,6 +6,7 @@ import SwiftUI
 enum MapSelection: Equatable {
     case person(String)
     case point(latitude: Double, longitude: Double)
+    case shared(String)
 }
 
 /// A one-off instruction to move the map
@@ -26,6 +27,7 @@ struct GroupMapView: UIViewRepresentable {
     let overlays: Set<String>
     let people: [GroupStore.Person]
     let alerts: [GroupStore.SOS]
+    let points: [ShareStore.Item]
     let ownPosition: CLLocationCoordinate2D?
     let cameraMove: CameraMove?
     let now: Date
@@ -144,6 +146,12 @@ struct GroupMapView: UIViewRepresentable {
                     isSelected: view.selection == .person(alert.id)
                 ))
             }
+            for point in view.points where wanted[point.id] == nil {
+                wanted[point.id] = (point.coordinate, MarkerAppearance(
+                    label: point.text, colour: .systemOrange, isFaded: !point.isConfirmed, isSOS: false,
+                    isSelected: view.selection == .shared(point.id), isPlace: true
+                ))
+            }
             if let own = view.ownPosition {
                 wanted[Self.ownID] = (own, MarkerAppearance(
                     label: "You", colour: .systemBlue, isFaded: false, isSOS: false, isSelected: false
@@ -209,13 +217,14 @@ struct GroupMapView: UIViewRepresentable {
             let tap = recogniser.location(in: map)
             let nearest = annotations.values
                 .filter { $0.id != Self.ownID && $0.id != Self.pointID }
-                .map { annotation -> (String, CGFloat) in
+                .map { annotation -> (MarkerAnnotation, CGFloat) in
                     let place = map.convert(annotation.coordinate, toPointTo: map)
-                    return (annotation.id, hypot(place.x - tap.x, place.y - tap.y))
+                    return (annotation, hypot(place.x - tap.x, place.y - tap.y))
                 }
                 .min { $0.1 < $1.1 }
             if let nearest, nearest.1 < 32 {
-                view.selection = .person(nearest.0)
+                let marker = nearest.0
+                view.selection = marker.appearance.isPlace ? .shared(marker.id) : .person(marker.id)
             } else {
                 let coordinate = map.convert(tap, toCoordinateFrom: map)
                 view.selection = .point(latitude: coordinate.latitude, longitude: coordinate.longitude)
@@ -232,6 +241,8 @@ struct MarkerAppearance: Equatable {
     let isFaded: Bool
     let isSOS: Bool
     let isSelected: Bool
+    /// Drawn as a diamond, so that it isn't taken for a person
+    var isPlace = false
 }
 
 private final class MarkerAnnotation: MLNPointAnnotation {
@@ -277,9 +288,10 @@ private final class MarkerView: MLNAnnotationView {
 
     func show(_ appearance: MarkerAppearance) {
         let size: CGFloat = appearance.isSOS || appearance.isSelected ? 24 : 18
+        dot.transform = appearance.isPlace ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
         dot.bounds = CGRect(x: 0, y: 0, width: size, height: size)
         dot.center = CGPoint(x: bounds.midX, y: 14)
-        dot.layer.cornerRadius = size / 2
+        dot.layer.cornerRadius = appearance.isPlace ? 2 : size / 2
         dot.layer.borderWidth = appearance.isSelected ? 4 : 2.5
         dot.backgroundColor = appearance.isSOS ? .systemRed : appearance.colour
 
