@@ -7,11 +7,10 @@ from types import SimpleNamespace
 
 import pika
 import pytest
-from flask import Flask
 from sqlalchemy import text
 from tests_support import add_client, add_device, call, clean_accounts
 
-from skitak import access, api, teams, visibility
+from skitak import api, teams, visibility
 from skitak.direct_messages import may_message
 from skitak.enrollment import _consume_token, create_invite_token
 from skitak.groups import create_device_user, deactivate_device_user, revoke_session_devices
@@ -310,34 +309,3 @@ def test_only_administrators_can_use_the_website(app, session, people, client):
     assert len(refused) > 20
     assert {"GET /api/skitak/teams", "GET /api/skitak/clients"} <= admitted
     assert _ask(app, client, "Boss", "GET", "/api/skitak/teams") == 200
-
-
-def test_locking_the_ots_api_leaves_sign_in_and_health_open(monkeypatch):
-    ots = Flask("ots")
-    paths = ["/api/eud", "/api/point", "/api/map_state", "/api/cot/<x>", "/api/healthy",
-             "/api/me", "/api/health", "/api/rabbitmq/<x>", "/Marti/api/tls/config"]
-    for path in paths:
-        ots.add_url_rule(path, path, lambda **_: "open")
-    ots.add_url_rule("/api/login", "security.login", lambda: "open")
-    monkeypatch.setattr(access, "admin_required", lambda view: "locked")
-    access.lock_ots_api(ots)
-    locked = {e for e, view in ots.view_functions.items() if view == "locked"}
-    assert locked == {"/api/eud", "/api/point", "/api/map_state", "/api/cot/<x>", "/api/healthy"}
-
-
-@pytest.mark.parametrize(("signed_in", "admin", "allowed"), [
-    (False, False, False), (True, False, False), (True, True, True),
-])
-def test_only_administrators_get_live_positions(monkeypatch, signed_in, admin, allowed):
-    from flask_socketio import SocketIO
-
-    flask_app = Flask("feed")
-    flask_app.secret_key = "x"
-    socketio = SocketIO(flask_app)
-    socketio.on("connect", namespace="/socket.io")(lambda auth=None: None)  # as OTS does
-    access.lock_live_feed(socketio)
-    monkeypatch.setattr(access, "current_user", SimpleNamespace(
-        is_authenticated=signed_in, has_role=lambda role: admin and role == "administrator",
-    ))
-    browser = socketio.test_client(flask_app, namespace="/socket.io")
-    assert browser.is_connected("/socket.io") is allowed

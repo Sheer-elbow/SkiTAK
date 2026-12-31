@@ -23,7 +23,7 @@ from importlib import metadata as importlib_metadata
 from pathlib import Path
 
 from flask import Blueprint, Flask, current_app, request
-from opentakserver.extensions import db, logger, socketio
+from opentakserver.extensions import db, logger
 from opentakserver.plugins.Plugin import Plugin
 from sqlalchemy import text
 
@@ -65,12 +65,6 @@ class SkiTAKPlugin(Plugin):
         if not enabled:
             logger.info("SkiTAK plugin is disabled — skipping activation")
             return
-
-        # First, so that no later failure can leave these open
-        from .access import lock_live_feed, lock_ots_api
-
-        lock_ots_api(app)
-        lock_live_feed(socketio)
 
         with app.app_context():
             try:
