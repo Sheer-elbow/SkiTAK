@@ -26,18 +26,40 @@ from .groups import deactivate_device_user
 bp = Blueprint("skitak_clients", __name__, url_prefix="/api/skitak/clients")
 
 
+# A client's devices belong to the OTS account named after their callsign, and
+# OTS records every check-in on `euds`. Read enrolment and last contact from
+# there: it covers TAK Aware, iTAK and ATAK, however the phone was enrolled, and
+# phones connected before this query existed. OTS stores naive UTC. A phone with
+# a fast clock can report a future time, so cap it at now. LEAST skips NULLs,
+# hence the FILTER: a phone that never checked in must not read as seen now.
+_DEVICES_JOIN = """
+    LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS device_count,
+               MAX(LEAST(e.last_event_time AT TIME ZONE 'UTC', NOW()))
+                   FILTER (WHERE e.last_event_time IS NOT NULL) AS last_event_at
+        FROM euds e
+        JOIN "user" u ON u.id = e.user_id
+        WHERE u.username = c.callsign
+    ) d ON TRUE
+"""
+_CLIENT_COLUMNS = """
+    c.id, c.display_name, c.callsign, c.email, c.phone, c.notes,
+    c.created_at, c.enrolled_at, c.cert_expires_at,
+    c.total_sessions, c.total_distance_km,
+    GREATEST(c.last_seen_at, d.last_event_at) AS last_seen_at,
+    (c.tak_uid IS NOT NULL OR d.device_count > 0) AS has_enrolled
+"""
+
+
 # ── CRUD ──────────────────────────────────────────────────────────────────
 
 @bp.get("")
 @auth_required()
 def list_clients():
-    rows = db.session.execute(text("""
-        SELECT
-            c.id, c.display_name, c.callsign, c.email, c.phone, c.notes,
-            c.created_at, c.last_seen_at, c.enrolled_at, c.cert_expires_at,
-            c.total_sessions, c.total_distance_km,
-            c.tak_uid IS NOT NULL AS has_enrolled
+    rows = db.session.execute(text(f"""
+        SELECT {_CLIENT_COLUMNS}
         FROM skitak_clients c
+        {_DEVICES_JOIN}
         ORDER BY c.display_name ASC
     """)).mappings().all()
     return jsonify({"clients": [serialise(r) for r in rows]})
@@ -279,7 +301,12 @@ def assign_clients():
 
 def _fetch_client(db_session: Session, client_id: uuid.UUID) -> dict[str, Any] | None:
     row = db_session.execute(
-        text("SELECT * FROM skitak_clients WHERE id = :id"),
+        text(f"""
+            SELECT c.tak_uid, {_CLIENT_COLUMNS}
+            FROM skitak_clients c
+            {_DEVICES_JOIN}
+            WHERE c.id = :id
+        """),
         {"id": client_id}
     ).mappings().first()
     return dict(row) if row else None
