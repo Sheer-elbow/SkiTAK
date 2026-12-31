@@ -14,11 +14,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from flask import Blueprint, jsonify, request
-from flask_security import auth_required
 from opentakserver.extensions import db
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .access import admin_required
 from .common import parse_uuid, serialise
 from .enrollment import CALLSIGN_RE, TOKEN_TTL_HOURS, create_invite_token
 from .groups import deactivate_device_user
@@ -45,7 +45,7 @@ _DEVICES_JOIN = """
 _CLIENT_COLUMNS = """
     c.id, c.display_name, c.callsign, c.email, c.phone, c.notes,
     c.created_at, c.enrolled_at, c.cert_expires_at,
-    c.total_sessions, c.total_distance_km,
+    c.total_sessions, c.total_distance_km, c.sees_everyone,
     GREATEST(c.last_seen_at, d.last_event_at) AS last_seen_at,
     (c.tak_uid IS NOT NULL OR d.device_count > 0) AS has_enrolled
 """
@@ -54,7 +54,7 @@ _CLIENT_COLUMNS = """
 # ── CRUD ──────────────────────────────────────────────────────────────────
 
 @bp.get("")
-@auth_required()
+@admin_required
 def list_clients():
     rows = db.session.execute(text(f"""
         SELECT {_CLIENT_COLUMNS}
@@ -66,7 +66,7 @@ def list_clients():
 
 
 @bp.post("")
-@auth_required()
+@admin_required
 def create_client():
     body = request.get_json(force=True)
     if not body.get("display_name"):
@@ -105,7 +105,7 @@ def create_client():
 
 
 @bp.get("/<client_id>")
-@auth_required()
+@admin_required
 def get_client(client_id: str):
     cid = parse_uuid(client_id)
     if not cid:
@@ -164,18 +164,21 @@ def get_client(client_id: str):
 
 
 @bp.patch("/<client_id>")
-@auth_required()
+@admin_required
 def update_client(client_id: str):
     cid = parse_uuid(client_id)
     if not cid:
         return jsonify({"error": "Client not found"}), 404
     body = request.get_json(force=True)
+    if not isinstance(body.get("sees_everyone"), (bool, type(None))):
+        return jsonify({"error": "sees_everyone must be true or false"}), 400
     db.session.execute(text("""
         UPDATE skitak_clients
         SET display_name = COALESCE(:display_name, display_name),
             email        = COALESCE(:email, email),
             phone        = COALESCE(:phone, phone),
-            notes        = COALESCE(:notes, notes)
+            notes        = COALESCE(:notes, notes),
+            sees_everyone = COALESCE(:sees_everyone, sees_everyone)
         WHERE id = :id
     """), {
         "id":           cid,
@@ -183,13 +186,14 @@ def update_client(client_id: str):
         "email":        body.get("email"),
         "phone":        body.get("phone"),
         "notes":        body.get("notes"),
+        "sees_everyone": body.get("sees_everyone"),
     })
     db.session.commit()
     return jsonify({"status": "updated"})
 
 
 @bp.delete("/<client_id>")
-@auth_required()
+@admin_required
 def delete_client(client_id: str):
     """Delete a client and revoke their device access (deactivates the OTS
     user their certificate authenticates as)."""
@@ -208,7 +212,7 @@ def delete_client(client_id: str):
 # ── Enrollment ────────────────────────────────────────────────────────────
 
 @bp.post("/<client_id>/enroll")
-@auth_required()
+@admin_required
 def generate_enrollment(client_id: str):
     """Generate an enrollment invite for a known client."""
     cid = parse_uuid(client_id)
@@ -261,7 +265,7 @@ def generate_enrollment(client_id: str):
 # ── Assign clients to a session team ─────────────────────────────────────
 
 @bp.post("/assign")
-@auth_required()
+@admin_required
 def assign_clients():
     """
     Assign one or more known clients to a session team.

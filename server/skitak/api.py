@@ -3,16 +3,16 @@ SkiTAK REST API blueprint — mounted at /api/skitak/
 Extends OTS with session management, track export, and guide tools.
 
 All guide-facing endpoints require an authenticated OTS session/token
-(flask_security.auth_required) — enrollment endpoints live in enrollment.py
+(access.admin_required) — enrollment endpoints live in enrollment.py
 and are token-gated instead.
 """
 from __future__ import annotations
 
 from flask import Blueprint, Response, current_app, jsonify, request
-from flask_security import auth_required, current_user
+from flask_security import current_user
 from opentakserver.extensions import db
-from sqlalchemy import text
 
+from .access import admin_required
 from .common import parse_uuid, safe_filename, serialise
 from .enrollment import TOKEN_TTL_HOURS, create_invite_token
 from .geofence import (
@@ -22,7 +22,7 @@ from .geofence import (
     list_geofences,
     recent_events,
 )
-from .groups import ensure_team_group, group_name_for_team, revoke_session_devices
+from .groups import revoke_session_devices
 from .routes import (
     GpxError,
     broadcast_route_to_teams,
@@ -44,6 +44,7 @@ from .sessions import (
 )
 from .teams import copy_team_to_session, missing_saved_teams
 from .tracks import export_gpx, get_session_track, get_session_tracks
+from .visibility import session_group_names
 
 bp = Blueprint("skitak", __name__, url_prefix="/api/skitak")
 
@@ -51,13 +52,13 @@ bp = Blueprint("skitak", __name__, url_prefix="/api/skitak")
 # ── Sessions ──────────────────────────────────────────────────────────────
 
 @bp.get("/sessions")
-@auth_required()
+@admin_required
 def list_sessions_endpoint():
     return jsonify({"sessions": [serialise(s) for s in list_sessions(db.session)]})
 
 
 @bp.post("/sessions")
-@auth_required()
+@admin_required
 def create_session_endpoint():
     body = request.get_json(force=True)
     if not body.get("name") or not body.get("guide_uid"):
@@ -76,15 +77,14 @@ def create_session_endpoint():
         guide_uid=body["guide_uid"],
         metadata=body.get("metadata"),
     )
-    team_ids = [copy_team_to_session(db.session, parse_uuid(session_id), t) for t in saved_ids]
+    for saved_id in saved_ids:
+        copy_team_to_session(db.session, parse_uuid(session_id), saved_id)
     db.session.commit()
-    for team_id in filter(None, team_ids):
-        ensure_team_group(team_id, guide_user=current_user)
     return jsonify({"session_id": session_id}), 201
 
 
 @bp.post("/sessions/<session_id>/start")
-@auth_required()
+@admin_required
 def start_session_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -94,7 +94,7 @@ def start_session_endpoint(session_id: str):
 
 
 @bp.post("/sessions/<session_id>/end")
-@auth_required()
+@admin_required
 def end_session_endpoint(session_id: str):
     """
     End a session. By default this also deactivates the device accounts that
@@ -113,7 +113,7 @@ def end_session_endpoint(session_id: str):
 
 
 @bp.get("/sessions/<session_id>")
-@auth_required()
+@admin_required
 def session_detail(session_id: str):
     """Session history/replay view: teams + per-participant track stats."""
     sid = parse_uuid(session_id)
@@ -128,7 +128,7 @@ def session_detail(session_id: str):
 
 
 @bp.get("/sessions/<session_id>/tracks")
-@auth_required()
+@admin_required
 def all_session_tracks(session_id: str):
     """All participants' tracks, keyed by device UID — feeds track replay.
     ?every=N keeps every Nth point per device (decimation)."""
@@ -146,7 +146,7 @@ def all_session_tracks(session_id: str):
 
 
 @bp.get("/sessions/<session_id>/summary")
-@auth_required()
+@admin_required
 def session_summary(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -160,7 +160,7 @@ def session_summary(session_id: str):
 # ── Teams ─────────────────────────────────────────────────────────────────
 
 @bp.post("/sessions/<session_id>/teams")
-@auth_required()
+@admin_required
 def create_team_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -173,7 +173,6 @@ def create_team_endpoint(session_id: str):
         db.session.commit()
         if team_id is None:
             return jsonify({"error": "Team not found"}), 404
-        ensure_team_group(team_id, guide_user=current_user)
         return jsonify({"team_id": str(team_id)}), 201
     if not body.get("name"):
         return jsonify({"error": "name is required"}), 400
@@ -183,14 +182,11 @@ def create_team_endpoint(session_id: str):
         name=body["name"],
         color=body.get("color", "Cyan"),
     )
-    # Back the team with an OTS group and put the creating guide in it, so
-    # enrolled devices and the guide share CoT visibility.
-    ensure_team_group(parse_uuid(team_id), guide_user=current_user)
     return jsonify({"team_id": team_id}), 201
 
 
 @bp.get("/sessions/<session_id>/teams/<team_id>/invite")
-@auth_required()
+@admin_required
 def get_invite_link(session_id: str, team_id: str):
     sid, tid = parse_uuid(session_id), parse_uuid(team_id)
     if not sid or not tid:
@@ -216,7 +212,7 @@ def get_invite_link(session_id: str, team_id: str):
 # ── Geofences ─────────────────────────────────────────────────────────────
 
 @bp.post("/sessions/<session_id>/geofences")
-@auth_required()
+@admin_required
 def create_geofence_endpoint(session_id: str):
     """
     Create a fence. Body: {name, fence_type: keep_in|keep_out,
@@ -242,7 +238,7 @@ def create_geofence_endpoint(session_id: str):
 
 
 @bp.get("/sessions/<session_id>/geofences")
-@auth_required()
+@admin_required
 def list_geofences_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -251,7 +247,7 @@ def list_geofences_endpoint(session_id: str):
 
 
 @bp.delete("/sessions/<session_id>/geofences/<fence_id>")
-@auth_required()
+@admin_required
 def delete_geofence_endpoint(session_id: str, fence_id: str):
     sid, fid = parse_uuid(session_id), parse_uuid(fence_id)
     if not sid or not fid:
@@ -262,7 +258,7 @@ def delete_geofence_endpoint(session_id: str, fence_id: str):
 
 
 @bp.get("/sessions/<session_id>/geofence-events")
-@auth_required()
+@admin_required
 def geofence_events_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -273,7 +269,7 @@ def geofence_events_endpoint(session_id: str):
 # ── Planned route ─────────────────────────────────────────────────────────
 
 @bp.post("/sessions/<session_id>/route")
-@auth_required()
+@admin_required
 def upload_route(session_id: str):
     """
     Upload a planned route as GPX (multipart field `gpx` or the raw request
@@ -303,16 +299,13 @@ def upload_route(session_id: str):
 
     # Broadcast to connected team devices (best-effort — the stored route
     # still reaches devices enrolling later via the dashboard/map).
-    teams = db.session.execute(
-        text("SELECT id FROM skitak_teams WHERE session_id = :sid"), {"sid": sid}
-    ).scalars().all()
     broadcast_count = 0
     try:
         broadcast_count = broadcast_route_to_teams(
             rabbit_host=current_app.config.get("OTS_RABBITMQ_SERVER_ADDRESS", "127.0.0.1"),
             rabbit_user=current_app.config.get("OTS_RABBITMQ_USERNAME", "guest"),
             rabbit_password=current_app.config.get("OTS_RABBITMQ_PASSWORD", "guest"),
-            group_names=[group_name_for_team(t) for t in teams],
+            group_names=session_group_names(sid),
             cot_xml=route_cot_xml(name, points, route_uid=f"skitak-route-{route_id}"),
         )
     except Exception as e:
@@ -327,7 +320,7 @@ def upload_route(session_id: str):
 
 
 @bp.get("/sessions/<session_id>/route")
-@auth_required()
+@admin_required
 def get_route_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -339,7 +332,7 @@ def get_route_endpoint(session_id: str):
 
 
 @bp.delete("/sessions/<session_id>/route")
-@auth_required()
+@admin_required
 def delete_route_endpoint(session_id: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -351,7 +344,7 @@ def delete_route_endpoint(session_id: str):
 # ── Tracks ────────────────────────────────────────────────────────────────
 
 @bp.get("/sessions/<session_id>/tracks/<tak_uid>")
-@auth_required()
+@admin_required
 def get_track(session_id: str, tak_uid: str):
     sid = parse_uuid(session_id)
     if not sid:
@@ -361,7 +354,7 @@ def get_track(session_id: str, tak_uid: str):
 
 
 @bp.get("/sessions/<session_id>/tracks/<tak_uid>/gpx")
-@auth_required()
+@admin_required
 def download_gpx(session_id: str, tak_uid: str):
     sid = parse_uuid(session_id)
     if not sid:

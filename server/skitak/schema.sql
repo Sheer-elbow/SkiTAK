@@ -120,14 +120,18 @@ CREATE TABLE IF NOT EXISTS skitak_saved_teams (
 -- the lasting team may since have changed or been deleted.
 ALTER TABLE skitak_teams ADD COLUMN IF NOT EXISTS saved_team_id UUID;
 
--- The primary key keeps each client in at most one lasting team
+-- A client can be in several teams. Instructors look after a team: they see it
+-- and it sees them, like any member, but the dashboard lists them apart.
 CREATE TABLE IF NOT EXISTS skitak_saved_team_clients (
-    client_id    UUID PRIMARY KEY REFERENCES skitak_clients(id) ON DELETE CASCADE,
     team_id      UUID NOT NULL REFERENCES skitak_saved_teams(id) ON DELETE CASCADE,
-    added_at     TIMESTAMPTZ DEFAULT NOW()
+    client_id    UUID NOT NULL REFERENCES skitak_clients(id) ON DELETE CASCADE,
+    instructor   BOOLEAN NOT NULL DEFAULT FALSE,
+    added_at     TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (team_id, client_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_saved_team_clients_team ON skitak_saved_team_clients (team_id);
+-- Admins: their phone sees everyone, and everyone sees them
+ALTER TABLE skitak_clients ADD COLUMN IF NOT EXISTS sees_everyone BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Planned routes — guide uploads a GPX, clients see it on their map
 CREATE TABLE IF NOT EXISTS skitak_routes (

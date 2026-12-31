@@ -1,10 +1,11 @@
 """
 Lasting teams — groups of clients that exist whether or not a session is running.
 
-A client is in at most one lasting team, so the live map always has one colour
-for them. Starting a session copies the chosen teams into it (skitak_teams and
-skitak_session_clients). Later edits here therefore never change a session that
-is running or already recorded.
+A client can be in several, as a member or as an instructor. Who can see whom
+follows from these teams (see visibility.py). Starting a session copies the
+chosen teams into it (skitak_teams and skitak_session_clients), so later edits
+here never change what a session records. A session records each client under one
+team, so someone in two chosen teams goes in the one copied last.
 """
 from __future__ import annotations
 
@@ -12,11 +13,11 @@ import uuid
 from typing import Any
 
 from flask import Blueprint, jsonify, request
-from flask_security import auth_required
 from opentakserver.extensions import db
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .access import admin_required
 from .common import parse_uuid, serialise
 
 bp = Blueprint("skitak_saved_teams", __name__, url_prefix="/api/skitak/teams")
@@ -41,7 +42,7 @@ def list_saved_teams(db_session: Session) -> list[dict[str, Any]]:
     by_id = {t["id"]: t for t in teams}
     clients = db_session.execute(
         text("""
-            SELECT m.team_id, c.id, c.display_name, c.callsign,
+            SELECT m.team_id, m.instructor, c.id, c.display_name, c.callsign,
                    ARRAY(
                        SELECT e.uid FROM euds e
                        JOIN "user" u ON u.id = e.user_id
@@ -50,7 +51,7 @@ def list_saved_teams(db_session: Session) -> list[dict[str, Any]]:
                    ) AS tak_uids
             FROM skitak_saved_team_clients m
             JOIN skitak_clients c ON c.id = m.client_id
-            ORDER BY c.display_name
+            ORDER BY m.instructor DESC, c.display_name
         """)
     ).mappings().all()
     for row in clients:
@@ -106,13 +107,13 @@ def copy_team_to_session(
 # ── Endpoints ─────────────────────────────────────────────────────────────
 
 @bp.get("")
-@auth_required()
+@admin_required
 def list_teams():
     return jsonify({"teams": list_saved_teams(db.session)})
 
 
 @bp.post("")
-@auth_required()
+@admin_required
 def create_saved_team():
     values, error = _team_values(request.get_json(force=True))
     if error:
@@ -131,7 +132,7 @@ def create_saved_team():
 
 
 @bp.patch("/<team_id>")
-@auth_required()
+@admin_required
 def update_saved_team(team_id: str):
     values, error = _team_values(request.get_json(force=True))
     if error:
@@ -151,7 +152,7 @@ def update_saved_team(team_id: str):
 
 
 @bp.delete("/<team_id>")
-@auth_required()
+@admin_required
 def delete_saved_team(team_id: str):
     """Delete a lasting team. Its clients and any past sessions are kept."""
     deleted = db.session.execute(
@@ -164,17 +165,25 @@ def delete_saved_team(team_id: str):
 
 
 @bp.put("/<team_id>/clients/<client_id>")
-@auth_required()
+@admin_required
 def add_team_client(team_id: str, client_id: str):
-    """Put a client in a team, moving them out of any other."""
+    """Put a client in a team, or change whether they are an instructor there."""
+    body = request.get_json(silent=True)
+    instructor = body.get("instructor", False) if isinstance(body, dict) else False
+    if not isinstance(instructor, bool):
+        return jsonify({"error": "instructor must be true or false"}), 400
     added = db.session.execute(
         text("""
-            INSERT INTO skitak_saved_team_clients (client_id, team_id)
-            SELECT c.id, t.id FROM skitak_clients c, skitak_saved_teams t
+            INSERT INTO skitak_saved_team_clients (client_id, team_id, instructor)
+            SELECT c.id, t.id, :instructor FROM skitak_clients c, skitak_saved_teams t
             WHERE c.id = :client_id AND t.id = :team_id
-            ON CONFLICT (client_id) DO UPDATE SET team_id = EXCLUDED.team_id
+            ON CONFLICT (team_id, client_id) DO UPDATE SET instructor = EXCLUDED.instructor
         """),
-        {"client_id": parse_uuid(client_id), "team_id": parse_uuid(team_id)},
+        {
+            "client_id": parse_uuid(client_id),
+            "team_id": parse_uuid(team_id),
+            "instructor": instructor,
+        },
     ).rowcount
     db.session.commit()
     if not added:
@@ -183,7 +192,7 @@ def add_team_client(team_id: str, client_id: str):
 
 
 @bp.delete("/<team_id>/clients/<client_id>")
-@auth_required()
+@admin_required
 def remove_team_client(team_id: str, client_id: str):
     removed = db.session.execute(
         text("""

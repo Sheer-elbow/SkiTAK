@@ -367,12 +367,12 @@ def _enrollment_callsign(invite: dict[str, Any]) -> str:
 def _create_device_identity(callsign: str, invite: dict[str, Any]) -> None:
     """
     The cert alone is not enough: eud_handler authenticates the TLS client by
-    matching the cert CN to an OTS username, and team visibility comes from
-    OTS group membership. Create both here.
+    matching the cert CN to an OTS username. The plugin then gives the new
+    account its groups before the invite is answered (see plugin.py).
     """
     from .groups import create_device_user
 
-    create_device_user(callsign, team_id=invite.get("team_id"))
+    create_device_user(callsign)
 
 
 # ── Certificate issuance (delegated to the OTS CA) ────────────────────────
