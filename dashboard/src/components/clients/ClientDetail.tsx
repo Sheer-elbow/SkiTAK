@@ -47,7 +47,7 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
             <p className="text-xs text-gray-400 font-mono">{data.callsign}</p>
           </div>
         </div>
-        <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        <button onClick={onClose} className="text-gray-400 hover:text-white text-xl" aria-label="Close">×</button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -129,9 +129,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null
   return (
-    <div className="flex justify-between text-sm py-1">
+    <div className="flex justify-between gap-4 text-sm py-1">
       <span className="text-gray-500">{label}</span>
-      <span className="text-gray-200">{value}</span>
+      <span className="text-gray-200 min-w-0 break-words">{value}</span>
     </div>
   )
 }

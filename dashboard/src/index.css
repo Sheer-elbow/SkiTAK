@@ -29,3 +29,15 @@
   scrollbar-width: thin;
   scrollbar-color: #2a2d3a #0f1117;
 }
+
+/* Touch screens: finger-sized buttons, and 16px fields because iOS Safari
+   zooms the page in when a smaller one is tapped. */
+@media (pointer: coarse) {
+  button:not(.rounded-full) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}

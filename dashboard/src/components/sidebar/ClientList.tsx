@@ -24,7 +24,7 @@ export function ClientList() {
   }
 
   return (
-    <div className="divide-y divide-surface-border overflow-y-auto">
+    <div className="divide-y divide-surface-border overflow-y-auto h-full">
       {sorted.map((client) => {
         const team = activeSession?.teams.find((t) => t.members.some((m) => m.tak_uid === client.uid))
         const teamColor = TEAM_COLORS[client.teamColor]

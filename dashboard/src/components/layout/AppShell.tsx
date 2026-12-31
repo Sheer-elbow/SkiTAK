@@ -24,8 +24,8 @@ export function AppShell() {
   return (
     <div className="flex flex-col h-full bg-surface">
       {/* ── Top nav ───────────────────────────────────────────────── */}
-      <nav className="flex items-center gap-1 px-4 h-11 border-b border-surface-border flex-shrink-0">
-        <span className="font-bold text-sm mr-3 tracking-tight">SkiTAK</span>
+      <nav className="flex items-center sm:gap-1 px-1 sm:px-4 h-11 border-b border-surface-border flex-shrink-0">
+        <span className="hidden sm:block font-bold text-sm mr-3 tracking-tight">SkiTAK</span>
 
         <NavLink to="/"         label="Live Map" active={location.pathname === '/'} />
         <NavLink to="/clients"  label="Clients"  active={location.pathname === '/clients'} />
@@ -33,19 +33,19 @@ export function AppShell() {
 
         <div className="ml-auto flex items-center gap-2">
           {onlineCount > 0 && (
-            <div className="flex items-center gap-1.5 text-xs text-gray-400">
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400">
               <span className="w-2 h-2 rounded-full bg-accent-green animate-pulse" />
               {onlineCount} online
             </div>
           )}
           {activeSession && (
-            <span className="text-xs bg-accent/20 text-accent px-2 py-0.5 rounded-full max-w-[140px] truncate">
+            <span className="hidden sm:block text-xs bg-accent/20 text-accent px-2 py-0.5 rounded-full max-w-[140px] truncate">
               {activeSession.name}
             </span>
           )}
           <button
             onClick={handleLogout}
-            className="text-xs text-gray-500 hover:text-gray-200 px-2 py-1"
+            className="text-xs text-gray-500 hover:text-gray-200 px-2 py-1 whitespace-nowrap"
           >
             Sign out
           </button>
@@ -77,7 +77,7 @@ function EmergencyBanner() {
         <div
           key={alert.uid}
           className={clsx(
-            'flex items-center gap-3 px-4 py-2 text-sm text-white',
+            'flex flex-wrap items-center gap-x-3 px-4 py-2 text-sm text-white',
             isGeofence ? 'bg-amber-600/95' : 'bg-accent-red/95',
           )}
         >
@@ -118,7 +118,7 @@ function NavLink({ to, label, active }: { to: string; label: string; active: boo
     <Link
       to={to}
       className={clsx(
-        'px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+        'px-2 sm:px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors',
         active
           ? 'bg-surface-raised text-white'
           : 'text-gray-400 hover:text-white hover:bg-surface-raised',
