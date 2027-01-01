@@ -60,7 +60,7 @@ struct MapScreen: View {
                 HStack(alignment: .top) {
                     statusButton
                     Spacer()
-                    if model.sos == .idle { SOSButton() }
+                    SOSButton()  // also once an SOS is sent, for the position and 112
                 }
                 notices
                 Spacer()

@@ -1,29 +1,24 @@
 import SwiftUI
 
-/// Asks before it sends, so touching it by accident does nothing
+/// Opens "Get help", which is where an SOS is sent from, so touching it by
+/// accident does nothing
 struct SOSButton: View {
-    @EnvironmentObject var model: AppModel
-    @State private var isConfirming = false
+    var size: CGFloat = 76
+    @State private var isGettingHelp = false
 
     var body: some View {
-        Button { isConfirming = true } label: {
+        Button { isGettingHelp = true } label: {
             // Big enough for a gloved finger
             Text("SOS")
-                .font(.system(size: 24, weight: .heavy))
+                .font(.system(size: size * 0.32, weight: .heavy))
                 .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
+                .frame(width: size, height: size)
                 .background(.red, in: Circle())
                 .overlay(Circle().strokeBorder(.white, lineWidth: 4))
                 .contentShape(Circle())
                 .shadow(radius: 4)
         }
-        .confirmationDialog(
-            "Send an SOS to your group?", isPresented: $isConfirming, titleVisibility: .visible
-        ) {
-            Button("Send SOS", role: .destructive) { model.triggerSOS() }
-        } message: {
-            Text("This alerts your guide's dashboard and group. It does not contact mountain rescue: call 112 for that.")
-        }
+        .sheet(isPresented: $isGettingHelp) { GetHelpView() }
     }
 }
 

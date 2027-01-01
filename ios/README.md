@@ -22,6 +22,7 @@ What it does today:
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
+- **Get help**, behind the SOS button: call 112, and your position and height to read out, without signal
 - **Clear someone's SOS** for everyone once they are OK: for instructors of their teams and admins (needs the matching server)
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
