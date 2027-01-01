@@ -138,14 +138,10 @@ struct MapScreen: View {
         VStack(spacing: 0) {
             mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
             Divider()
-            Button {
+            mapButton(is3D ? "map" : "mountain.2", is3D ? "Show flat map" : "Show in 3D") {
                 is3D.toggle()
                 has3DFailed = false
-            } label: {
-                Text(is3D ? "2D" : "3D").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
             }
-            .foregroundStyle(.primary)
-            .accessibilityLabel(is3D ? "Show flat map" : "Show in 3D")
             Divider()
             mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
             Divider()
