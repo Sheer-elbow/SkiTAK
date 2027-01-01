@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <!-- Only the app's own files and the map services may be reached (MapTests checks they match MapLayers) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src blob:; img-src 'self' data: blob:; connect-src 'self' https://data.geopf.fr https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://tiles.opensnowmap.org">
+  <link rel="stylesheet" href="maplibre-gl.css">
+  <style>
+    html, body, #map { margin: 0; height: 100%; background: #dfeefa; -webkit-user-select: none; -webkit-touch-callout: none; }
+    /* Clear of the app's own buttons, as on the flat map */
+    .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top) + 64px); left: 2px; }
+    .marker { width: 130px; height: 48px; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="maplibre-gl.js"></script>
+  <script src="map3d.js"></script>
+</body>
+</html>

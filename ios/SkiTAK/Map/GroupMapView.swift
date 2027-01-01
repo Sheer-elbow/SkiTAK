@@ -17,6 +17,14 @@ struct CameraMove: Equatable {
     static func == (a: CameraMove, b: CameraMove) -> Bool { a.id == b.id }
 }
 
+/// Where the map is looking, kept so that the flat and 3D maps open at the same place
+final class MapCamera {
+    var center: CLLocationCoordinate2D?
+    var zoom: Double?
+    /// The last instruction followed
+    var lastMove: CameraMove?
+}
+
 /// The map itself: tiles, the group, and this phone.
 struct GroupMapView: UIViewRepresentable {
 
@@ -30,6 +38,7 @@ struct GroupMapView: UIViewRepresentable {
     /// With their pictures, if they have one
     let points: [(ShareStore.Item, Data?)]
     let ownPosition: CLLocationCoordinate2D?
+    let camera: MapCamera
     let cameraMove: CameraMove?
     let now: Date
     @Binding var selection: MapSelection?
@@ -50,7 +59,10 @@ struct GroupMapView: UIViewRepresentable {
         map.attributionButtonMargins = CGPoint(x: 12, y: 64)
         map.compassViewPosition = .topLeft
         map.compassViewMargins = CGPoint(x: 12, y: 100)
-        map.setCenter(ownPosition ?? Self.startingPoint, zoomLevel: ownPosition == nil ? 11 : 14, animated: false)
+        map.setCenter(
+            camera.center ?? ownPosition ?? Self.startingPoint,
+            zoomLevel: camera.zoom ?? (ownPosition == nil ? 11 : 14), animated: false
+        )
         map.accessibilityIdentifier = "map"
 
         let tap = UITapGestureRecognizer(
@@ -71,13 +83,25 @@ struct GroupMapView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    static let ownID = "own-position"
+    static let pointID = "tapped-point"
+
+    func moved(to center: CLLocationCoordinate2D, zoom: Double) {
+        camera.center = center
+        camera.zoom = zoom
+        let base = MapLayers.defaultBase(at: center).id
+        // Later, because this can be called while SwiftUI is updating the view
+        if base != localBase { DispatchQueue.main.async { localBase = base } }
+    }
+
+    func markers() -> [String: (CLLocationCoordinate2D, MarkerAppearance)] { Coordinator.markers(for: self) }
+
     // MARK: - Coordinator
 
     final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
 
         private var view: GroupMapView
         private var annotations: [String: MarkerAnnotation] = [:]
-        private var lastMove: CameraMove?
 
         init(_ view: GroupMapView) {
             self.view = view
@@ -87,8 +111,8 @@ struct GroupMapView: UIViewRepresentable {
             self.view = view
             if let style = map.style { showLayers(in: style) }
             showMarkers(on: map)
-            if let move = view.cameraMove, move != lastMove {
-                lastMove = move
+            if let move = view.cameraMove, move != view.camera.lastMove {
+                view.camera.lastMove = move
                 go(to: move.points, on: map)
             }
         }
@@ -98,9 +122,7 @@ struct GroupMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
-            let base = MapLayers.defaultBase(at: mapView.centerCoordinate).id
-            // Later, because this can be called while SwiftUI is updating the view
-            if base != view.localBase { DispatchQueue.main.async { self.view.localBase = base } }
+            view.moved(to: mapView.centerCoordinate, zoom: mapView.zoomLevel)
         }
 
         private func showLayers(in style: MLNStyle) {
@@ -135,7 +157,8 @@ struct GroupMapView: UIViewRepresentable {
 
         // MARK: Markers
 
-        private func showMarkers(on map: MLNMapView) {
+        /// Everything to mark, by ID
+        static func markers(for view: GroupMapView) -> [String: (CLLocationCoordinate2D, MarkerAppearance)] {
             var wanted: [String: (CLLocationCoordinate2D, MarkerAppearance)] = [:]
             let inTrouble = Set(view.alerts.map(\.id))
             for person in view.people {
@@ -164,17 +187,22 @@ struct GroupMapView: UIViewRepresentable {
                 ))
             }
             if let own = view.ownPosition {
-                wanted[Self.ownID] = (own, MarkerAppearance(
+                wanted[GroupMapView.ownID] = (own, MarkerAppearance(
                     label: "You", colour: .systemBlue, isFaded: false, isSOS: false, isSelected: false
                 ))
             }
             if case .point(let latitude, let longitude)? = view.selection {
-                wanted[Self.pointID] = (
+                wanted[GroupMapView.pointID] = (
                     CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
                     MarkerAppearance(label: "", colour: .black, isFaded: false, isSOS: false, isSelected: true)
                 )
             }
 
+            return wanted
+        }
+
+        private func showMarkers(on map: MLNMapView) {
+            let wanted = view.markers()
             for (id, annotation) in annotations where wanted[id] == nil {
                 map.removeAnnotation(annotation)
                 annotations[id] = nil
@@ -197,9 +225,6 @@ struct GroupMapView: UIViewRepresentable {
                 }
             }
         }
-
-        private static let ownID = "own-position"
-        private static let pointID = "tapped-point"
 
         func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
             guard let annotation = annotation as? MarkerAnnotation else { return nil }
@@ -227,7 +252,7 @@ struct GroupMapView: UIViewRepresentable {
             guard let map = recogniser.view as? MLNMapView else { return }
             let tap = recogniser.location(in: map)
             let nearest = annotations.values
-                .filter { $0.id != Self.ownID && $0.id != Self.pointID }
+                .filter { $0.id != GroupMapView.ownID && $0.id != GroupMapView.pointID }
                 .map { annotation -> (MarkerAnnotation, CGFloat) in
                     let place = map.convert(annotation.coordinate, toPointTo: map)
                     return (annotation, hypot(place.x - tap.x, place.y - tap.y))
@@ -271,7 +296,7 @@ private final class MarkerAnnotation: MLNPointAnnotation {
 }
 
 /// A dot on the exact position, with the name underneath
-private final class MarkerView: MLNAnnotationView {
+final class MarkerView: MLNAnnotationView {
     static let reuseID = "marker"
 
     private let dot = UIView()

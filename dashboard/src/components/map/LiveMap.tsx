@@ -10,18 +10,24 @@ import clsx from 'clsx'
 import {
   BASE_LAYERS,
   DEFAULT_OVERLAYS,
+  GROUND,
   OVERLAYS,
+  RELIEF,
   SLOPE_LEGEND,
+  baseLayerId,
   buildStyle,
   defaultBaseLayer,
   overlayLayerId,
   setLayerVisible,
   showBaseLayer,
+  withoutRedBrown,
   type BaseLayer,
   type Overlay,
 } from './mapLayers'
 
 const UK = { lat: 54, lng: -2 }
+// Markers must still be easy to see when a mountain is in the way
+const BEHIND_A_HILL = '0.6'
 
 export function LiveMap() {
   const mapContainer = useRef<HTMLDivElement>(null)
@@ -31,6 +37,9 @@ export function LiveMap() {
   const [pickedLayer, setPickedLayer] = useState<BaseLayer>()
   const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const [is3D, setIs3D] = useState(false)
+  const is3DRef = useRef(is3D)
+  is3DRef.current = is3D
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
@@ -58,6 +67,7 @@ export function LiveMap() {
       style: buildStyle(activeLayer, overlays),
       center: UK,
       zoom: 6,
+      transformRequest: (url) => ({ url: is3DRef.current ? withoutRedBrown(url) : url }),
       attributionControl: { compact: false }, // OpenStreetMap's credit must stay in view
     })
 
@@ -77,6 +87,8 @@ export function LiveMap() {
       syncFences(map.current!, fencesRef.current, drawingRef.current)
     }
     map.current.on('load', syncAll)
+    // One zoom for the whole view, not further-out pictures in the distance
+    map.current.on('load', (e) => e.target.setSourceTileLodParams(1, 3, baseLayerId('topo')))
     map.current.on('styledata', syncAll)
 
     // Click-to-draw: while drawing, clicks add polygon vertices
@@ -113,7 +125,22 @@ export function LiveMap() {
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
       setLayerVisible(m, overlayLayerId(id), overlays[id])
     }
-  }, [activeLayer, overlays])
+    // Not with slope angles: shading would change their colours
+    setLayerVisible(m, RELIEF, is3D && !overlays.slopes)
+  }, [activeLayer, overlays, is3D])
+
+  // ── 3D ground ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const m = map.current
+    if (!m || (!is3D && !m.getTerrain())) return
+    m.setTerrain(is3D ? { source: GROUND } : null)
+    m.refreshTiles(baseLayerId('topo')) // some now come from elsewhere
+    const tilt = () => m.easeTo({ pitch: is3D ? 60 : 0 })
+    if (!is3D) return void tilt()
+    // Once the heights are here; before that, the view would be from inside the mountain
+    m.once('idle', tilt)
+    return () => void m.off('idle', tilt)
+  }, [is3D])
 
   // ── Update client markers ────────────────────────────────────────────────
   useEffect(() => {
@@ -142,7 +169,7 @@ export function LiveMap() {
         const el = createMarkerElement(client.callsign, color, isSelected, isOffline)
         el.addEventListener('click', () => selectClient(client.uid))
 
-        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: BEHIND_A_HILL })
           .setLngLat([lon, lat])
           .setPopup(
             new maplibregl.Popup({ offset: 25 }).setHTML(`
@@ -168,7 +195,7 @@ export function LiveMap() {
       el.style.backgroundColor = '#ef4444'
       el.textContent = '🆘'
       el.title = `SOS from ${name}`
-      return new maplibregl.Marker({ element: el })
+      return new maplibregl.Marker({ element: el, opacityWhenCovered: '1' })
         .setLngLat([lon, lat])
         .setPopup(new maplibregl.Popup().setText(`SOS from ${name}`))
         .addTo(m)
@@ -199,6 +226,7 @@ export function LiveMap() {
         .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
         .addTo(m)
     })
+    pins.forEach((pin) => pin.setOpacity('1', BEHIND_A_HILL))
     return () => pins.forEach((pin) => pin.remove())
   }, [shared])
 
@@ -244,6 +272,14 @@ export function LiveMap() {
 
       {/* Layer switchers — behind a button on a phone; otherwise clear of a two-line attribution */}
       <div className="absolute z-10 top-14 sm:top-auto sm:bottom-16 left-3 right-16 sm:right-auto flex flex-col items-start gap-1 pointer-events-none">
+        <div className={layerRow}>
+          <LayerButton
+            label="3D"
+            title="Raise the mountains, around Tignes and the Milky Way. Drag with the right button, or two fingers, to look around"
+            active={is3D}
+            onClick={() => setIs3D(!is3D)}
+          />
+        </div>
         <button
           onClick={() => setShowLayers(!showLayers)}
           aria-expanded={showLayers}

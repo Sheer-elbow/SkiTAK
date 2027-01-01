@@ -95,6 +95,17 @@ enum MapLayers {
     /// One style holding every layer. Switching layers only changes which are
     /// visible; tiles for hidden layers are not fetched.
     static func styleJSON(base: String, overlays visible: Set<String>) -> String {
+        let style = Self.style(base: base, overlays: visible) { file in
+            Bundle.main.path(forResource: file, ofType: "mbtiles").map { "mbtiles://\($0)" }
+        }
+        let data = try? JSONSerialization.data(withJSONObject: style)
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    /// `bundledTiles` says where the map finds the tiles of a file in the app
+    static func style(
+        base: String, overlays visible: Set<String>, bundledTiles: (String) -> String?
+    ) -> [String: Any] {
         var sources: [String: Any] = [:]
         var layers: [[String: Any]] = []
         for layer in bases + overlays {
@@ -106,8 +117,8 @@ enum MapLayers {
                 "attribution": layer.attribution,
             ]
             if let file = layer.bundledFile {
-                guard let path = Bundle.main.path(forResource: file, ofType: "mbtiles") else { continue }
-                source["url"] = "mbtiles://\(path)"
+                guard let tiles = bundledTiles(file) else { continue }
+                source[tiles.hasPrefix("mbtiles:") ? "url" : "tiles"] = tiles.hasPrefix("mbtiles:") ? tiles : [tiles]
             } else {
                 source["tiles"] = layer.tiles
             }
@@ -120,9 +131,7 @@ enum MapLayers {
                 "paint": ["raster-opacity": layer.opacity],
             ])
         }
-        let style: [String: Any] = ["version": 8, "sources": sources, "layers": layers]
-        let data = try? JSONSerialization.data(withJSONObject: style)
-        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return ["version": 8, "sources": sources, "layers": layers]
     }
 
     // Free, keyless layers from IGN, France's mapping agency
