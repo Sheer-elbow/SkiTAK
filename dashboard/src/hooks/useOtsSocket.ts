@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { io, type Socket } from 'socket.io-client'
+import { useQueryClient } from '@tanstack/react-query'
 import { useStore } from '@/store'
-import type { EmergencyAlert } from '@/types'
 
 // OpenTAKServer pushes live updates over Socket.IO (namespace /socket.io,
 // same-origin session cookie auth):
 //   point — EUD position updates (from the CoT parser)
-//   alert — emergency beacons
+//   alert — an SOS was sent or cancelled
 //   eud   — device connect/status changes
 
 interface PointEvent {
@@ -24,17 +24,9 @@ interface PointEvent {
   type: string | null
 }
 
-interface AlertEvent {
-  uid: string
-  sender_uid: string
-  start_time: string
-  cancel_time: string | null
-  alert_type: string
-  callsign: string | null
-  point: { latitude: number; longitude: number } | null
-}
-
 export function useOtsSocket() {
+  const queryClient = useQueryClient()
+
   useEffect(() => {
     const socket: Socket = io('/socket.io', {
       path: '/socket.io',
@@ -43,7 +35,7 @@ export function useOtsSocket() {
     })
 
     socket.on('point', handlePoint)
-    socket.on('alert', handleAlert)
+    socket.on('alert', () => void queryClient.invalidateQueries({ queryKey: ['shared'] }))
     socket.on('skitak_geofence', handleGeofence)
 
     const staleInterval = setInterval(
@@ -55,7 +47,7 @@ export function useOtsSocket() {
       clearInterval(staleInterval)
       socket.close()
     }
-  }, [])
+  }, [queryClient])
 }
 
 function handlePoint(p: PointEvent) {
@@ -108,36 +100,6 @@ function handleGeofence(g: GeofenceEvent) {
     alertType: g.fence_type === 'keep_in' ? 'geofence-exit' : 'geofence-enter',
     location: { lat: g.lat, lon: g.lon },
     startedAt: new Date().toISOString(),
-    cancelled: false,
     geofenceName: g.geofence_name,
   })
-}
-
-function handleAlert(a: AlertEvent) {
-  const alert: EmergencyAlert = {
-    uid: a.uid,
-    senderUid: a.sender_uid,
-    callsign: a.callsign,
-    alertType: a.alert_type,
-    location: a.point
-      ? { lat: a.point.latitude, lon: a.point.longitude }
-      : null,
-    startedAt: a.start_time,
-    cancelled: a.cancel_time != null,
-  }
-  const { upsertAlert, dismissAlert, addPoi } = useStore.getState()
-  if (alert.cancelled) {
-    dismissAlert(alert.uid)
-    return
-  }
-  upsertAlert(alert)
-  if (alert.location) {
-    addPoi({
-      id: alert.uid,
-      name: `EMERGENCY: ${alert.callsign ?? alert.senderUid}`,
-      type: 'emergency',
-      location: alert.location,
-      createdByCallsign: alert.callsign ?? alert.senderUid,
-    })
-  }
 }

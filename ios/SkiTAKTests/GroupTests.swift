@@ -76,6 +76,32 @@ final class GroupTests: XCTestCase {
         XCTAssertTrue(group.alerts.isEmpty)
     }
 
+    private func answer(_ detail: String) -> String {
+        "<event uid=\"skitak-teams\" type=\"t-x-skitak\"><point lat=\"0\" lon=\"0\"/><detail>\(detail)</detail></event>"
+    }
+
+    func testAnSOSClearedWhileOutOfSignalGoesAway() {
+        let group = GroupStore(ownUID: "ME")
+        group.receive(sos())
+        group.receive(answer("<__sos><sos uid=\"DEV-2\" clear=\"1\"/></__sos>"))
+        XCTAssertEqual(group.clearable, ["DEV-2"])
+        group.receive(answer("<__sos><sos uid=\"DEV-2\" clear=\"0\"/></__sos>"))
+        XCTAssertEqual(group.clearable, [])
+        group.receive(answer(""))  // a server that doesn't say
+        XCTAssertNotNil(group.alerts["DEV-2"])
+        group.receive(answer("<__sos/>"))
+        XCTAssertTrue(group.alerts.isEmpty)
+    }
+
+    func testHearsThatItsOwnSOSWasCleared() {
+        let group = GroupStore(ownUID: "DEV-2")
+        var cleared: [Date?] = []
+        group.onOwnSOSCleared = { cleared.append($0) }
+        group.receive(sos())
+        group.receive(sos(cancelled: true))
+        XCTAssertEqual(cleared, [CoTEvent.date("2026-12-31T09:53:01Z")])
+    }
+
     func testReadsEveryDateFormTAKAppsUse() throws {
         let whole = try XCTUnwrap(CoTEvent.date("2026-12-31T09:52:56Z"))
         XCTAssertEqual(CoTEvent.date("2026-12-31T09:52:56.000Z"), whole)

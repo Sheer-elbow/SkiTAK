@@ -1,8 +1,12 @@
+import type { ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { logout } from '@/api'
+import { sharedApi } from '@/api/shared'
 import { useOtsSocket } from '@/hooks/useOtsSocket'
+import { useShared, useSharedChange } from '@/hooks/useShared'
 import { useTeamsSync } from '@/hooks/useTeams'
 import { useStore } from '@/store'
+import type { Position } from '@/types'
 import clsx from 'clsx'
 
 export function AppShell() {
@@ -66,52 +70,82 @@ export function AppShell() {
 }
 
 function EmergencyBanner() {
+  const sos = useShared().data?.sos ?? []
+  const clearSos = useSharedChange(sharedApi.clearSos)
   const alerts = useStore((s) => s.alerts)
   const dismissAlert = useStore((s) => s.dismissAlert)
-  const selectClient = useStore((s) => s.selectClient)
-
-  if (alerts.length === 0) return null
 
   return (
     <div className="flex-shrink-0">
-      {alerts.map((alert) => {
-        const isGeofence = alert.alertType.startsWith('geofence')
-        return (
-        <div
-          key={alert.uid}
-          className={clsx(
-            'flex flex-wrap items-center gap-x-3 px-4 py-2 text-sm text-white',
-            isGeofence ? 'bg-amber-600/95' : 'bg-accent-red/95',
-          )}
+      {sos.map(({ uid, name, started_at, lat, lon }) => (
+        <Banner
+          key={uid}
+          icon="🆘"
+          className="bg-accent-red/95"
+          title={`SOS from ${name}`}
+          senderUid={uid}
+          location={lat != null && lon != null ? { lat, lon } : null}
+          startedAt={started_at}
         >
-          <span className="text-lg animate-pulse">{isGeofence ? '⚠️' : '🆘'}</span>
-          <span className="font-semibold">
-            {isGeofence
-              ? `GEOFENCE — ${alert.callsign ?? alert.senderUid} ${
-                  alert.alertType === 'geofence-exit' ? 'left' : 'entered'
-                } "${alert.geofenceName ?? 'zone'}"`
-              : `EMERGENCY — ${alert.callsign ?? alert.senderUid}`}
-          </span>
-          {alert.location && (
-            <button
-              onClick={() => selectClient(alert.senderUid)}
-              className="underline underline-offset-2 text-white/90 hover:text-white"
-            >
-              {alert.location.lat.toFixed(5)}, {alert.location.lon.toFixed(5)}
-            </button>
-          )}
-          <span className="text-white/70 text-xs">
-            {new Date(alert.startedAt).toLocaleTimeString()}
-          </span>
+          <button
+            disabled={clearSos.isPending}
+            onClick={() => {
+              if (confirm(`Is ${name} confirmed OK? This clears the SOS for everyone.`)) clearSos.mutate(uid)
+            }}
+            className="ml-auto rounded bg-white px-3 py-1.5 text-xs font-semibold text-accent-red disabled:opacity-60"
+          >
+            {clearSos.isError ? 'Not cleared. Try again' : 'Confirmed OK'}
+          </button>
+        </Banner>
+      ))}
+      {alerts.map((alert) => (
+        <Banner
+          key={alert.uid}
+          icon="⚠️"
+          className="bg-amber-600/95"
+          title={`GEOFENCE — ${alert.callsign ?? alert.senderUid} ${
+            alert.alertType === 'geofence-exit' ? 'left' : 'entered'
+          } "${alert.geofenceName}"`}
+          senderUid={alert.senderUid}
+          location={alert.location}
+          startedAt={alert.startedAt}
+        >
           <button
             onClick={() => dismissAlert(alert.uid)}
             className="ml-auto text-white/70 hover:text-white text-xs font-medium"
           >
             Dismiss
           </button>
-        </div>
-        )
-      })}
+        </Banner>
+      ))}
+    </div>
+  )
+}
+
+function Banner({ icon, className, title, senderUid, location, startedAt, children }: {
+  icon: string
+  className: string
+  title: string
+  senderUid: string
+  location: Position | null
+  startedAt: string
+  children: ReactNode
+}) {
+  const selectClient = useStore((s) => s.selectClient)
+  return (
+    <div className={clsx('flex flex-wrap items-center gap-x-3 px-4 py-2 text-sm text-white', className)}>
+      <span className="text-lg animate-pulse">{icon}</span>
+      <span className="font-semibold">{title}</span>
+      {location && (
+        <button
+          onClick={() => selectClient(senderUid)}
+          className="underline underline-offset-2 text-white/90 hover:text-white"
+        >
+          {location.lat.toFixed(5)}, {location.lon.toFixed(5)}
+        </button>
+      )}
+      <span className="text-white/70 text-xs">{new Date(startedAt).toLocaleTimeString()}</span>
+      {children}
     </div>
   )
 }
