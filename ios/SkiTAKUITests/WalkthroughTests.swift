@@ -132,7 +132,7 @@ final class WalkthroughTests: XCTestCase {
         let map = app.webViews["map-3d"]
         XCTAssertTrue(map.waitForExistence(timeout: 20))
         // It goes back to the flat map by itself if 3D can't start
-        XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40))
+        XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40), "3D didn't start: \(app.debugDescription)")
         pause(12)
         picture(name + "-3d")
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()

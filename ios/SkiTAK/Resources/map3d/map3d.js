@@ -66,11 +66,14 @@ function show(visible, wanted) {
     if (!marker) {
       const element = new Image()
       element.className = 'marker'
+      // For VoiceOver. Otherwise MapLibre calls them all "Map marker", and buttons
+      element.ariaLabel = label
+      element.role = canTap ? 'button' : 'img'
       marker = new maplibregl.Marker({ element, anchor: 'top', offset: [0, -MARKER_DOT] }).setLngLat([lon, lat]).addTo(map)
     }
     const element = marker.getElement()
     if (element.src !== picture) element.src = picture
-    element.alt = label
+    element.ariaLabel = label
     marker.setLngLat([lon, lat]).setOpacity(opacity, behindHill)
     markers.set(id, { marker, canTap })
   }
