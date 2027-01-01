@@ -125,8 +125,9 @@ final class AppModel: ObservableObject {
         cot.$isUrgentQueued
             .removeDuplicates()
             .dropFirst()
-            // Leave time for the last event to reach the server
-            .delay(for: .seconds(5), scheduler: DispatchQueue.main)
+            // Leave time for the last event to reach the server. `delay` would let
+            // an earlier one's time running out cut off an event sent just now.
+            .debounce(for: .seconds(5), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.stopIfPaused() }
             .store(in: &subscriptions)
     }
