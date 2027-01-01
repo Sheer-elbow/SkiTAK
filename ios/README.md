@@ -10,7 +10,8 @@ What it does today:
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
-  TAK Aware and the website. The last 7 days stay on the phone, to read without signal
+  TAK Aware and the website. Points have the same
+  icons in each. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
