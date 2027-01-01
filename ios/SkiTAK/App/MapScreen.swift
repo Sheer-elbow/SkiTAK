@@ -45,13 +45,15 @@ struct MapScreen: View {
                 HStack(alignment: .top) {
                     statusButton
                     Spacer()
-                    VStack(spacing: 10) {
-                        mapButtons
-                        chatButton
-                    }
+                    if model.sos == .idle { SOSButton() }
                 }
                 notices
                 Spacer()
+                VStack(spacing: 10) {
+                    chatButton
+                    mapButtons
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
