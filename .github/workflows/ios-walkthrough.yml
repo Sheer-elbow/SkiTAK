@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   walkthrough:
@@ -61,19 +60,6 @@ jobs:
             --preset PresetMediumQuality --replace || cp "$RUNNER_TEMP/full.mov" walkthrough/walkthrough.mov
           grep -qE "^Test Case .*testJoiningSharingAndSOS.* passed" test.log || result=1
           exit "$result"
-      - name: Temporary before and after pictures, small enough for the log
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir before
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18407166659/zip" > before.zip && unzip -q before.zip -d before
-          for folder in before walkthrough; do
-            for name in map-with-group height-and-slope confirm-sos sos-sent sos-from-someone-else confirm-someone-is-ok sos-cleared; do
-              sips -Z 900 -s format jpeg -s formatOptions 55 "$(ls "$folder"/[0-9]*-"$name".png | sort -V | head -1)" --out small.jpg > /dev/null || continue
-              echo "PICTURE $folder-$name $(base64 -i small.jpg | tr -d '\n')"
-            done
-          done
       - name: What the server received
         if: always()
         run: cp received.xml walkthrough/ && cat received.xml server.log
