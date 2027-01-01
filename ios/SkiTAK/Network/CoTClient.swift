@@ -145,6 +145,15 @@ final class CoTClient: ObservableObject {
         sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
     }
 
+    /// Stops sending an SOS that the server had after all, and that was cleared
+    /// at this time. False if there is none, or only a newer one.
+    func dropSOS(clearedAt time: Date) -> Bool {
+        guard let sos = events.sos, let sent = CoTEvent.parse(sos.xml)?.time, sent < time else { return false }
+        events.remove(sos.id)
+        publishQueue()
+        return true
+    }
+
     /// A message, a shared point, or the removal of one
     func share(_ xml: String) {
         sendUrgently(xml, kind: .shared)

@@ -63,7 +63,8 @@ final class EventQueue {
     deinit { sqlite3_close(database) }
 
     var count: Int { lock.withLock { events.count } }
-    var hasSOS: Bool { lock.withLock { events.contains { $0.kind == .sos } } }
+    var sos: QueuedEvent? { lock.withLock { events.first { $0.kind == .sos } } }
+    var hasSOS: Bool { sos != nil }
     var hasUrgent: Bool { lock.withLock { events.contains(where: \.isUrgent) } }
 
     func enqueue(xml: String, kind: Kind = .position) {

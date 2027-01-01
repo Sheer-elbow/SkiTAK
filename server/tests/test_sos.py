@@ -101,6 +101,23 @@ def test_a_phone_that_was_out_of_signal_learns_that_its_own_was_cleared(session,
         session, "Ann", '<event uid="x" type="t-x-skitak"/>'))
 
 
+def test_an_sos_sent_again_after_it_was_cleared_alarms_nobody(session, people):
+    again = '<event uid="Ann-uid-9-1-1" type="b-a-o-tbl"><detail><emergency type="911"/></detail></event>'
+    raise_sos(session, "Ann")
+    assert send(session, "Ann", again) is None  # left to OTS, which passes it on
+    deliveries(session, "Ivy", clear_event("Ann"))
+    session.execute(text("""
+        INSERT INTO alerts (uid, sender_uid, start_time, alert_type)
+        SELECT uid, sender_uid, start_time, alert_type FROM alerts LIMIT 1"""))
+    session.commit()
+    assert send(session, "Ann", again) == set()
+    assert still_open(session, "Ivy") == {}
+    assert "b-a-o-can" in deliveries(session, "Ann", '<event uid="x" type="t-x-skitak"/>')[1].cot
+    raise_sos(session, "Ann", minutes_ago=0)
+    assert send(session, "Ann", again) is None  # but a new one does
+    assert still_open(session, "Ivy") == {"Ann": True}
+
+
 def test_a_phone_cannot_pretend_to_be_another(session, people):
     raise_sos(session, "Ann")
     for uid in ("Ann-uid", "Ann-uid-9-1-1"):
