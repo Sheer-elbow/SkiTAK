@@ -116,6 +116,8 @@ jobs:
           runtimes = json.load(sys.stdin)['devices']
           print([d['udid'] for name in sorted(runtimes) if 'iOS' in name
                  for d in runtimes[name] if d['name'].startswith('iPhone')][-1])")
+          # While it is still starting, a first connection can take over a minute
+          xcrun simctl bootstatus "$device" -b
           set -o pipefail
           TEST_RUNNER_SKITAK_TEST_PAYLOAD="$RUNNER_TEMP/server/payload.json" \
             xcodebuild test -project ios/SkiTAK.xcodeproj -scheme SkiTAK \
