@@ -64,7 +64,7 @@ struct MapScreen: View {
                 }
                 notices
                 Spacer()
-                if base == MapLayers.osm.id { OpenStreetMapCredit() }
+                if base == MapLayers.osm.id || (is3D && base == MapLayers.topo.id) { OpenStreetMapCredit() }
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }

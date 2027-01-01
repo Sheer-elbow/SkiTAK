@@ -8,6 +8,12 @@ let map
 
 const tell = (message) => webkit.messageHandlers.map.postMessage(message)
 
+// OpenTopoMap's further-out pictures are deep red-brown, which on raised ground
+// looks like steep slopes. OpenStreetMap's are pale. The website does the same
+// (dashboard/src/components/map/mapLayers.ts)
+const withoutRedBrown = (url) =>
+  url.replace(/^https:\/\/[abc]\.tile\.opentopomap\.org\/(?=(\d|10)\/)/, 'https://tile.openstreetmap.org/')
+
 function start(style, center, zoom) {
   const heights = {
     type: 'raster-dem', tiles: [`${location.origin}/heights/{z}/{x}/{y}.webp`], encoding: 'terrarium',
@@ -27,6 +33,7 @@ function start(style, center, zoom) {
   map = new maplibregl.Map({
     container: 'map', style, center, zoom, pitch: 60, maxPitch: 70, maxZoom: 18, attributionControl: false,
     pixelRatio: Math.min(devicePixelRatio, 2), // sharper than this costs battery
+    transformRequest: (url) => ({ url: withoutRedBrown(url) }),
   })
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left')
   map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'top-left')
@@ -48,8 +55,7 @@ function start(style, center, zoom) {
     const credits = document.querySelector('.maplibregl-ctrl-attrib')
     credits.removeAttribute('open')
     credits.classList.remove('maplibregl-compact-show')
-    // OpenTopoMap's zoomed-out pictures are deep red-brown, which in the distance
-    // looks like steep slopes. So use one zoom for the whole view
+    // And use one zoom for the whole view, not further-out pictures in the distance
     map.setSourceTileLodParams(1, 3, 'topo')
     resolve(true)
   }))
