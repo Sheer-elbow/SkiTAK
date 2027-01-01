@@ -262,8 +262,9 @@ private struct ForecastSections: View {
                 Text("").gridColumnAlignment(.leading)
                 Text("")
                 Text("°C")
-                Text("Gusts\nkm/h")
-                Text("Snow\ncm")
+                // Without this the list cuts them to one line, and hides the units
+                Text("Gusts\nkm/h").fixedSize()
+                Text("Snow\ncm").fixedSize()
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
