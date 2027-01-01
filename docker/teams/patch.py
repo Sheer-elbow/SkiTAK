@@ -1,7 +1,8 @@
 """Make stock OpenTAKServer 1.8.4 keep each phone's messages private to it, and
-pass on team chat and shared points as SkiTAK decides.
+pass on team chat and shared points as SkiTAK decides, and tell a phone that
+reconnects about an SOS it missed.
 
-See server/skitak/direct_messages.py and sharing.py for why.
+See server/skitak/direct_messages.py, sharing.py and sos.py for why.
 """
 import re
 import sys
@@ -41,8 +42,11 @@ class CoTController:
 
 
 def patch_handler(source):
-    """Name a phone's queue after its account, not what the phone calls itself."""
-    source = swap(source, "class EudHandler", """from skitak.direct_messages import phone_queue  # noqa: E402
+    """Name a phone's queue after its account, and tell it about SOSs it missed."""
+    source = swap(source, "class EudHandler", """import time  # noqa: E402
+
+from skitak.direct_messages import phone_queue  # noqa: E402
+from skitak.sos import tell_phone  # noqa: E402
 
 
 class EudHandler""")
@@ -54,6 +58,17 @@ class EudHandler""")
                             queue=self.callsign, on_message_callback=self.on_message, auto_ack=True
                         )
 """, "")
+    source = swap(source, """                            queue=self.uid, on_message_callback=self.on_message, auto_ack=True
+                        )
+""", """                            queue=self.uid, on_message_callback=self.on_message, auto_ack=True,
+                            # Without signal, the phone's last connection can look alive for many
+                            # minutes, and would otherwise take every other message
+                            arguments={"x-priority": int(time.time())},
+                        )
+                        if self.user:
+                            tell_phone(db.session, self.rabbit_channel, self.user.id, uid,
+                                       self.app.config.get("OTS_RABBITMQ_TTL"))
+""")
     source, count = re.subn(
         r"""((?:queue|routing_key)(?:=|": ))self\.(?:uid|callsign)\b""",
         r"\1self.phone_queue", source,

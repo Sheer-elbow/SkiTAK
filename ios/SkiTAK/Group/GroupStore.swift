@@ -33,6 +33,9 @@ final class GroupStore: ObservableObject {
         let longitude: Double?
         let time: Date
 
+        /// It can arrive much later, to a phone that had no signal
+        var sentAt: String { time.formatted(date: .omitted, time: .shortened) }
+
         var coordinate: CLLocationCoordinate2D? {
             guard let latitude, let longitude else { return nil }
             return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

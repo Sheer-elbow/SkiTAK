@@ -77,7 +77,11 @@ class PhoneQueues(unittest.TestCase):
         event = BeautifulSoup('<event uid="ADMIN-UID" start="now"><detail>'
                               '<contact callsign="cot_parser"/></detail></event>', "xml").event
         handler = "eud_handler/EudHandler.py"
-        load(handler, "parse_device_info", {**env, "phone_queue": phone_queue})(phone, event)
+        tell = MagicMock()
+        load(handler, "parse_device_info", {
+            **env, "phone_queue": phone_queue, "tell_phone": tell, "time": NS(time=lambda: 1234.5),
+        })(phone, event)
+        self.assertEqual(tell.call_args.args[2:4], (7, "ADMIN-UID"))  # about SOSs it missed
         load(handler, "unbind_rabbitmq_queues", {})(phone)
 
         queues = [c.kwargs["queue"] for c in channel.mock_calls if "queue" in c.kwargs]
@@ -86,6 +90,8 @@ class PhoneQueues(unittest.TestCase):
                   if c.kwargs["exchange"] == "dms"]
         self.assertEqual(set(direct), {"7.ADMIN-UID"})
         channel.basic_consume.assert_called_once()
+        # The newest connection gets the messages, not one that died without signal
+        self.assertEqual(channel.basic_consume.call_args.kwargs["arguments"], {"x-priority": 1234})
         self.assertEqual(phone.callsign, "cot_parser")  # still shown under the name it chose
 
 

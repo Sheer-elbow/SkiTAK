@@ -65,12 +65,16 @@ final class AppModel: ObservableObject {
                 shared?.receive(xml)
             }
             .store(in: &subscriptions)
-        group.onSOS = { [weak cot] sos in
+        group.onSOS = { [weak cot, weak group] sos in
             cot?.catchUp()  // the answer says whether this phone may clear it
-            NotificationManager.show(
-                title: "SOS from \(sos.callsign)",
-                body: "Open SkiTAK to see where they are."
-            )
+            // After a time without signal, one that was cleared since is followed at once by its cancelling
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard group?.alerts[sos.id] != nil else { return }
+                NotificationManager.show(
+                    title: "SOS from \(sos.callsign)",
+                    body: "Sent at \(sos.sentAt). Open SkiTAK to see where they are."
+                )
+            }
         }
 
         group.onOwnSOSCleared = { [weak self] time in
