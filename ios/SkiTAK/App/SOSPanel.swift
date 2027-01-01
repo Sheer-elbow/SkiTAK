@@ -19,12 +19,17 @@ struct SOSPanel: View {
     private var content: some View {
         if model.sos == .idle {
             Button { isConfirming = true } label: {
+                // Big enough for a gloved finger, and away from the edges, where
+                // a hand holding the phone would touch it
                 Text("SOS")
-                    .font(.title2.bold())
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 76)
+                    .background(.red, in: Circle())
+                    .overlay(Circle().strokeBorder(.white, lineWidth: 4))
+                    .contentShape(Circle())
+                    .shadow(radius: 4)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
         } else {
             VStack(spacing: 10) {
                 Text(label).font(.headline).multilineTextAlignment(.center)
