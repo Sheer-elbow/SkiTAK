@@ -47,7 +47,7 @@ final class AppModel: ObservableObject {
         if cot.isSOSQueued {
             sos = .waitingForSignal
         } else if saved == .waitingForSignal {
-            sos = .sent(Date())  // it went just before the app closed
+            sos = .sent(Date())  // the server confirmed it just before the app closed
         } else {
             sos = saved
         }
@@ -115,6 +115,7 @@ final class AppModel: ObservableObject {
                 }
             }
             .store(in: &subscriptions)
+        // It leaves the queue once the server confirms that it has it
         cot.$isSOSQueued
             .removeDuplicates()
             .sink { [weak self] queued in
