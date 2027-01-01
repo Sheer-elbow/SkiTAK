@@ -6,18 +6,20 @@ the uid of the SOS, and the website calls DELETE below. If the sender is allowed
 to, everyone who got the SOS gets the same cancel event as if the person had sent
 it, and a chat message that says who cleared it.
 
+A phone that had no signal hears about it on reconnecting, from tell_phone().
+
 Allowed: the person themselves, instructors of their teams, and admins. Anyone
 else's cancel event for someone else's SOS is dropped.
 """
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape, quoteattr
 
 from flask import Blueprint, jsonify
 from flask_security import current_user
-from opentakserver.extensions import db
+from opentakserver.extensions import db, logger
 from sqlalchemy import text
 
 from . import sharing
@@ -28,12 +30,15 @@ from .visibility import EVERYONE, NO_TEAM
 bp = Blueprint("skitak_sos", __name__, url_prefix="/api/skitak/sos")
 
 CLEAR = "t-x-skitak-clear-sos"
+TELL_FOR = timedelta(days=1)  # after that, one nobody cleared has probably been forgotten
+# How long the server can take to notice that a phone has lost its connection
+UNNOTICED = timedelta(minutes=15)
 
 # The newest from each phone. OTS keeps them in `alerts`, and TAK apps repeat them
 # and give them their own uid plus -9-1-1. One in another phone's name is left out.
 _NEWEST = """
     SELECT DISTINCT ON (a.sender_uid)
-           a.sender_uid AS phone, a.uid, a.start_time, a.cancel_time, e.user_id,
+           a.sender_uid AS phone, a.uid, a.alert_type, a.start_time, a.cancel_time, e.user_id,
            COALESCE(c.display_name, u.username, e.callsign, 'Someone') AS name,
            COALESCE(e.callsign, u.username, 'Someone') AS callsign,
            p.latitude AS lat, p.longitude AS lon
@@ -67,6 +72,43 @@ def may_pass(db_session, uid: str, event) -> bool:
     if event.find("emergency", cancel=True):
         _close(db_session, uid)  # OTS only closes the newest
     return True
+
+
+def tell_phone(db_session, channel, user_id: int, uid: str, ttl: str | None) -> None:
+    """
+    docker/teams/patch.py calls this when any TAK app connects. OTS forgets what it
+    could not deliver, so send what the phone may have missed.
+    """
+    try:
+        queue = phone_queue(user_id, uid)
+        events = _missed(db_session, user_id, uid)
+        sharing.send(channel, [sharing.Delivery("dms", [queue], e, sharing.SERVER_UID) for e in events], ttl)
+    except Exception as e:  # never a reason to refuse the phone
+        db_session.rollback()
+        logger.error(f"SkiTAK: could not tell a phone about SOSs: {e!r}")
+
+
+def _missed(db_session, user_id: int, uid: str) -> list[str]:
+    """Every SOS still open that this phone may see, and the cancel event for any
+    that was cleared while it was away."""
+    readable = sharing._groups(db_session, user_id, "OUT")
+    last_heard = db_session.execute(
+        text("SELECT last_event_time FROM euds WHERE uid = :uid"), {"uid": uid}
+    ).scalar()
+    events = []
+    for sos in db_session.execute(
+        text(f"SELECT * FROM ({_NEWEST}) a WHERE start_time > :since ORDER BY start_time"),
+        {"since": _now() - TELL_FOR},
+    ).all():
+        is_own = sos.phone == uid
+        if not is_own and not _audience(db_session, sos) & readable:
+            continue
+        if sos.cancel_time is None:
+            if not is_own:
+                events.append(_sos_event(sos))
+        elif last_heard and sos.start_time < last_heard and sos.cancel_time > last_heard - UNNOTICED:
+            events.append(_cancel_event(sos, sos.cancel_time))
+    return events
 
 
 def clear_from_phone(db_session, user_id: int, uid: str, event) -> list:
@@ -131,6 +173,14 @@ def _clear(db_session, sos, user_id: int, uid: str, callsign: str) -> list:
             groups, {phone_queue(sos.user_id, sos.phone)}, _cancel_event(sos, _now()), sharing.SERVER_UID),
         *sharing._deliver(groups, set(), note, sharing.SERVER_UID),
     ]
+
+
+def _sos_event(sos) -> str:
+    """As TAK apps send it, with the time and place it was sent."""
+    return sharing._event(sos.uid, "b-a-o-tbl", (
+        f"<contact callsign={quoteattr(sos.callsign)}/>"
+        f"<emergency type={quoteattr(sos.alert_type)}>{escape(sos.callsign)}</emergency>"
+    ), sos.lat or 0, sos.lon or 0, sos.start_time)
 
 
 def _cancel_event(sos, when: datetime) -> str:

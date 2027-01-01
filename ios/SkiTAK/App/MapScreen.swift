@@ -192,7 +192,7 @@ struct MapScreen: View {
                 selection = .person(alert.id)
                 if let coordinate = alert.coordinate { cameraMove = CameraMove(points: [coordinate]) }
             } label: {
-                notice("SOS from \(alert.callsign). Tap to see where.", on: .red)
+                notice("SOS from \(alert.callsign) at \(alert.sentAt). Tap to see where.", on: .red)
             }
         }
         if has3DFailed {

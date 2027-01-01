@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from bs4 import BeautifulSoup
@@ -130,3 +132,62 @@ def test_the_website_shows_and_clears_one(app, session, people, rabbit, client):
     assert "b-a-o-can" in published[0]
     assert website(app, session)["sos"] == []
     assert _ask(app, client, "Boss", "delete", "/api/skitak/sos/Zed-uid") == 404
+
+
+# ── A phone that had no signal ────────────────────────────────────────────
+
+def missed(session, name):
+    """[(event type, whose SOS)] that a phone is told on connecting."""
+    sent = []
+    channel = SimpleNamespace(basic_publish=lambda **kw: sent.append(kw))
+    sos.tell_phone(session, channel, user_id(session, name), f"{name}-uid", "1")
+    assert {(kw["exchange"], kw["routing_key"]) for kw in sent} <= {("dms", queue(session, name))}
+    events = [BeautifulSoup(json.loads(kw["body"])["cot"], "xml").event for kw in sent]
+    return [(e["type"], e["uid"].removesuffix("-uid-9-1-1")) for e in events]
+
+
+def last_heard(session, name, minutes_ago):
+    session.execute(text("""
+        UPDATE euds SET last_event_time = (NOW() AT TIME ZONE 'utc') - make_interval(mins => :ago)
+        WHERE uid = :uid
+    """), {"uid": f"{name}-uid", "ago": minutes_ago})
+    session.commit()
+
+
+def test_a_phone_is_told_about_an_open_sos_when_it_connects(session, people):
+    raise_sos(session, "Ann", minutes_ago=30)
+    told = {name: missed(session, name) for name in ("Ann", "Bob", "Cat", "Ivy", "Zed", "Boss")}
+    anns = [("b-a-o-tbl", "Ann")]
+    assert told == {"Ann": [], "Bob": anns, "Ivy": anns, "Boss": anns, "Cat": [], "Zed": []}
+
+
+def test_an_sos_cleared_meanwhile_raises_no_alarm(session, people):
+    last_heard(session, "Bob", minutes_ago=60)   # never saw it
+    last_heard(session, "Ivy", minutes_ago=20)   # saw it, but not that it was cleared
+    raise_sos(session, "Ann", minutes_ago=30)
+    sos._close(session, "Ann-uid")
+    assert missed(session, "Bob") == []
+    assert missed(session, "Ivy") == [("b-a-o-can", "Ann")]
+    last_heard(session, "Ivy", minutes_ago=-20)  # has been connected since
+    assert missed(session, "Ivy") == []
+
+
+def test_a_forgotten_sos_is_not_repeated_for_ever(session, people):
+    raise_sos(session, "Ann", minutes_ago=25 * 60)
+    assert missed(session, "Bob") == []
+
+
+def test_the_event_keeps_the_time_it_was_sent(session, people):
+    raise_sos(session, "Ann", minutes_ago=30)
+    row, = sos.open_sos(session)
+    event = BeautifulSoup(sos._sos_event(row), "xml").event
+    assert event["time"] == row.start_time.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    assert event["stale"] > datetime.now(timezone.utc).isoformat()  # or TAK apps would ignore it
+    assert event.emergency["type"] == "911"
+
+
+def test_trouble_finding_sos_does_not_stop_a_phone_connecting(session, people):
+    def broken(**kw):
+        raise ConnectionError
+    raise_sos(session, "Ann")
+    sos.tell_phone(session, SimpleNamespace(basic_publish=broken), user_id(session, "Bob"), "Bob-uid", "1")
