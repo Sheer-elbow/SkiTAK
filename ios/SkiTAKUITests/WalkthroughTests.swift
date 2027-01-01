@@ -42,6 +42,7 @@ final class WalkthroughTests: XCTestCase {
         chooseLayers()
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
+        readConditions()
 
         // Keeps sharing while another app, or none, is on screen
         XCUIDevice.shared.press(.home)
@@ -133,6 +134,20 @@ final class WalkthroughTests: XCTestCase {
         pause(3)
     }
 
+    private func readConditions() {
+        app.buttons["Weather and avalanche"].tap()
+        let italy = app.buttons["Milky Way (Via Lattea)"].firstMatch
+        XCTAssertTrue(italy.waitForExistence(timeout: 20))
+        pause(6)
+        picture("conditions-tignes")
+        italy.tap()
+        pause(6)
+        picture("conditions-milky-way")
+        app.swipeUp()
+        picture("conditions-milky-way-weather")
+        app.buttons["Done"].firstMatch.tap()
+    }
+
     private func lookUpAPoint(named name: String) {
         app.otherElements["map"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
@@ -140,6 +155,14 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
         pause(5)
         picture(name)
+        // Only there if the height was found
+        let forecast = app.buttons["Forecast here"]
+        if forecast.exists {
+            forecast.tap()
+            pause(6)
+            picture(name + "-forecast")
+            app.buttons["Done"].firstMatch.tap()
+        }
         app.buttons["Close"].firstMatch.tap()
     }
 

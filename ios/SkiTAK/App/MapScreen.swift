@@ -21,6 +21,7 @@ struct MapScreen: View {
     @State private var isShowingChat = false
     @State private var isShowingLayers = false
     @State private var isShowingStatus = false
+    @State private var isShowingConditions = false
 
     var body: some View {
         ZStack {
@@ -71,6 +72,7 @@ struct MapScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $isShowingConditions) { ConditionsSheet() }
         .sheet(isPresented: $isShowingStatus) {
             StatusView()
         }
@@ -123,6 +125,8 @@ struct MapScreen: View {
     private var mapButtons: some View {
         VStack(spacing: 0) {
             mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
+            Divider()
+            mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
             Divider()
             mapButton("location", "Show my position") {
                 if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }

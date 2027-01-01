@@ -12,15 +12,18 @@ What it does today:
   (admins can also write to everyone), working with iTAK,
   TAK Aware and the website. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
+- **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
+  its dates. For Tignes and Val d'Isère it links to Météo-France for now
+- **Mountain forecast** for each ski area and any point you tap, at that height
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
-- **Guide dashboard**: a link that opens it in Safari, for people with a guide login
+- **Guide dashboard**: a link that opens it in Safari, for administrators
 
-Maps, heights and other people's positions need a signal for now. Weather,
-avalanche bulletins, saved areas, push-to-talk and alerts pushed from the
-server are not built yet.
+Maps, heights and other people's positions need a signal for now. The last
+bulletin and forecast for each ski area are kept. Saved map areas, push-to-talk
+and alerts pushed from the server are not built yet.
 
 ## Put it on your iPhone
 
@@ -28,11 +31,13 @@ You need a Mac with Xcode 16 or later, and an iPhone on iOS 17 or later. A free
 Apple ID is enough to try it on your own phone. Sharing it through TestFlight
 needs a paid Apple developer account.
 
-1. Generate and open the project:
+1. Install [Homebrew](https://brew.sh) if the Mac doesn't have it. Then, in
+   Terminal, download the code and open the project:
 
    ```bash
    brew install xcodegen
-   cd ios
+   git clone https://github.com/Sheer-elbow/SkiTAK.git
+   cd SkiTAK/ios
    xcodegen generate
    open SkiTAK.xcodeproj
    ```
@@ -43,15 +48,19 @@ needs a paid Apple developer account.
 3. Connect the iPhone, choose it at the top of the window, and press Run. The
    phone asks you to turn on Developer Mode, and to trust your Apple ID under
    Settings > General > VPN & Device Management, the first time.
-4. In the SkiTAK dashboard, start a session, add a team and copy its invite link.
+4. In the SkiTAK dashboard, start a session on the Live Map, add a team and press
+   **Invite** beside it. The QR codes on the Clients page are for other TAK apps
+   and don't work here.
 5. Paste that `https://…/join/…` link into the app. Allow location access and
    keep Precise Location on.
 
-An invite works once and lasts 24 hours. The invite page's **Open in SkiTAK
+An invite works once and lasts 24 hours. Ending the session removes access for
+phones that joined with its invites; they need a new one. The invite page's **Open in SkiTAK
 App** button needs a server running the version of `join.py` in this repository;
 pasting the link works with older servers too.
 
-With a free Apple ID, Xcode has to reinstall the app every 7 days.
+With a free Apple ID, Xcode has to reinstall the app every 7 days. To update it,
+run `git pull` and `xcodegen generate` in `SkiTAK/ios`, then choose your Team again.
 
 ## How it fits together
 
@@ -72,6 +81,10 @@ which Xcode downloads the first time you open the project. Its layers match the
 web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
 together. Heights come straight from IGN, France's mapping agency, and from
 Regione Piemonte for Italy, with no key.
+
+The avalanche bulletin comes straight from AINEVA, Italy's avalanche service, and
+forecasts from Open-Meteo, which is free for non-commercial use. Neither needs a
+key. Météo-France's bulletin does, and its open archive is a day late.
 
 Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
 from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard

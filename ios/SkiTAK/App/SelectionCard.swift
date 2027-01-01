@@ -123,8 +123,34 @@ private struct PointDetails: View {
     let distance: String?
 
     @State private var terrain: Result<Terrain, Error>?
+    @State private var forecastPoint: ForecastPoint?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            details
+            if case .success(let terrain)? = terrain {
+                Button("Forecast here") {
+                    forecastPoint = ForecastPoint(
+                        latitude: point.latitude, longitude: point.longitude, height: terrain.height
+                    )
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+        }
+        .sheet(item: $forecastPoint) { ForecastSheet(point: $0) }
+        .task(id: "\(point.latitude),\(point.longitude)") {
+            terrain = nil
+            do {
+                terrain = .success(try await TerrainService.lookUp(point))
+            } catch is CancellationError {
+                // Another point was tapped
+            } catch {
+                terrain = .failure(error)
+            }
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             switch terrain {
             case nil:
@@ -148,16 +174,6 @@ private struct PointDetails: View {
         .padding(.top, 12)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("point-details")
-        .task(id: "\(point.latitude),\(point.longitude)") {
-            terrain = nil
-            do {
-                terrain = .success(try await TerrainService.lookUp(point))
-            } catch is CancellationError {
-                // Another point was tapped
-            } catch {
-                terrain = .failure(error)
-            }
-        }
     }
 
     @ViewBuilder

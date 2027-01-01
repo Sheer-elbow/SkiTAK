@@ -247,7 +247,8 @@ def test_the_website_sends_reads_and_removes(app, session, people, rabbit):
     send(session, "Ann", chat("Ann", "<b>hi</b> & bye".replace("&", "and")))
     assert website(app, session, {"to": blue, "text": 'Lifts "shut" & <windy>'}) == 201
     assert website(app, session, {"to": "", "name": "Café", "lat": 45.4, "lon": 6.9}) == 201
-    assert published[0][:3] == ("groups", f"{blue}.OUT", "skitak-everyone.OUT")
+    assert published[0][0] == "groups"
+    assert set(published[0][1:-1]) == {f"{blue}.OUT", "skitak-everyone.OUT"}  # team IDs are random, so in any order
 
     seen = website(app, session)
     assert [t["name"] for t in seen["teams"]] == ["Blue", "Red", "Instructors", "Everyone"]
