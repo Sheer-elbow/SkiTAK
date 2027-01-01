@@ -101,7 +101,8 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 20))
         picture("chat")
         XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
-        XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
+        // The map's own SOS button is still there, underneath
+        XCTAssertTrue(app.buttons.matching(identifier: "SOS").allElementsBoundByIndex.contains(where: \.isHittable))
         app.buttons["Map"].firstMatch.tap()
 
         let place = app.otherElements["map"].firstMatch
