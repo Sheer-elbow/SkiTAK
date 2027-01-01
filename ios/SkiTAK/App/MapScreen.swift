@@ -49,16 +49,12 @@ struct MapScreen: View {
                 }
                 notices
                 Spacer()
-                VStack(spacing: 10) {
-                    chatButton
-                    mapButtons
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
                 }
                 SOSPanel()
+                mapButtons
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -124,42 +120,39 @@ struct MapScreen: View {
         .accessibilityIdentifier("status")
     }
 
+    /// Along the bottom, within reach of the thumb that holds the phone
     private var mapButtons: some View {
-        VStack(spacing: 0) {
+        HStack(spacing: 0) {
             mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
-            Divider()
             mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
-            Divider()
             mapButton("location", "Show my position") {
                 if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
             }
-            Divider()
             mapButton("person.2", "Show everyone", action: showEveryone)
-        }
-        .frame(width: 48)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var chatButton: some View {
-        mapButton("bubble.left.and.bubble.right", "Chat") { isShowingChat = true }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .topTrailing) {
-                if shared.unreadCount > 0 {
-                    Text("\(shared.unreadCount)")
-                        .font(.caption.bold())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.red, in: Capsule())
-                        .offset(x: 6, y: -6)
-                        .accessibilityLabel("\(shared.unreadCount) unread")
+            mapButton("bubble.left.and.bubble.right", "Chat") { isShowingChat = true }
+                .overlay(alignment: .top) {
+                    if shared.unreadCount > 0 {
+                        Text("\(shared.unreadCount)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.red, in: Capsule())
+                            .offset(x: 16, y: 4)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("\(shared.unreadCount) unread")
+                    }
                 }
-            }
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func mapButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18)).frame(width: 48, height: 48)
+            Image(systemName: icon)
+                .font(.system(size: 20))
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
         .accessibilityLabel(label)
