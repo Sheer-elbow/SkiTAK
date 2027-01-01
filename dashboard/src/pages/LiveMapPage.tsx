@@ -3,11 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import { LiveMap } from '@/components/map/LiveMap'
 import { ClientList } from '@/components/sidebar/ClientList'
 import { ChatPanel } from '@/components/chat/ChatPanel'
+import { RoutesPanel } from '@/components/routes/RoutesPanel'
 import { SessionPanel } from '@/components/sessions/SessionPanel'
 import { useStore } from '@/store'
 import clsx from 'clsx'
 
-type Tab = 'clients' | 'chat' | 'session'
+type Tab = 'clients' | 'chat' | 'session' | 'routes'
 
 export function LiveMapPage() {
   // The Sessions page links here with ?tab=session
@@ -25,6 +26,7 @@ export function LiveMapPage() {
             { id: 'clients' as Tab, label: 'Tracking' },
             { id: 'chat'    as Tab, label: 'Chat' },
             { id: 'session' as Tab, label: 'Session' },
+            { id: 'routes'  as Tab, label: 'Routes' },
           ] as const).map(({ id, label }) => (
             <button
               key={id}
@@ -48,6 +50,7 @@ export function LiveMapPage() {
           {tab === 'clients' && <ClientList />}
           {tab === 'chat'    && <ChatPanel />}
           {tab === 'session' && <SessionPanel />}
+          {tab === 'routes'  && <RoutesPanel />}
         </div>
       </div>
 

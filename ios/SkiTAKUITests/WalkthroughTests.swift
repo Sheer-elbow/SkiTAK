@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the app as a new member of a group would: joining, the map, chat, an SOS, saving a picture of each screen. Needs
+/// Uses the app as a new member of a group would: joining, the map, chat, routes, an SOS, saving a picture of each screen. Needs
 /// `ios/test-server.py`, as set up in .github/workflows/ios-walkthrough.yml.
 final class WalkthroughTests: XCTestCase {
 
@@ -39,6 +39,7 @@ final class WalkthroughTests: XCTestCase {
         picture("map-with-group")
 
         chatAndShareAPoint()
+        drawAndShareARoute()
         chooseLayers()
         showIn3D(as: "tignes")
         lookUpAPoint(named: "height-and-slope")
@@ -129,6 +130,57 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 20))
         picture("shared-point")
         remove.tap()
+    }
+
+    private func drawAndShareARoute() {
+        app.buttons["Routes"].tap()
+        let shared = app.buttons["Shared"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 20))
+        shared.tap()
+        let theirs = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning loop'")).firstMatch
+        XCTAssertTrue(theirs.waitForExistence(timeout: 20))
+        picture("routes")
+        theirs.tap()
+        let hide = app.buttons["Hide"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 20))
+        pause(4)
+        picture("shared-route")
+        hide.tap()
+
+        app.buttons["Routes"].tap()
+        app.buttons["Draw a route"].tap()
+        let next = app.buttons["Next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        pause(1)
+        let map = app.otherElements["map"].firstMatch
+        for (x, y) in [(0.25, 0.35), (0.45, 0.45), (0.6, 0.38)] {
+            map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            pause(1)
+        }
+        picture("drawing-a-route")
+        next.tap()
+        let name = app.textFields["Name, such as Morning loop"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap()
+        name.typeText("After lunch")
+        app.buttons["People and teams I choose"].tap()
+        let family = app.switches["Family"]
+        for _ in 0..<4 where !(family.exists && family.isHittable) { app.swipeUp() }
+        family.switches.firstMatch.exists ? family.switches.firstMatch.tap() : family.tap()
+        picture("share-a-route")
+        app.buttons["Save"].tap()
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shared with Family'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Export"].exists)
+        pause(4)
+        picture("saved-route")
+        XCTAssertFalse(app.buttons["Not saved on the server yet. Try again"].exists)
+        app.buttons["Delete"].firstMatch.tap()
+        let confirm = app.buttons["Delete for everyone"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        app.buttons["Show my position"].tap()
+        pause(3)
     }
 
     private func chooseLayers() {

@@ -141,7 +141,7 @@ final class CoTClient: ObservableObject {
         sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
     }
 
-    /// A message, a shared point, or the removal of one
+    /// A message, a shared point or a route, or the removal of one
     func share(_ xml: String) {
         sendUrgently(xml, kind: .shared)
     }
@@ -149,8 +149,13 @@ final class CoTClient: ObservableObject {
     /// Ask for the teams and anything missed. Also happens on connecting.
     /// Or only for some points' pictures.
     func catchUp(pictures: [String] = []) {
+        ask(CoTBuilder.catchUpEvent(pictures: pictures))
+    }
+
+    /// For a question that is worth asking only while connected
+    func ask(_ xml: String) {
         queue.async {
-            if self.isReady, self.isIdentified { self.transmit(CoTBuilder.catchUpEvent(pictures: pictures)) }
+            if self.isReady, self.isIdentified { self.transmit(xml) }
         }
     }
 

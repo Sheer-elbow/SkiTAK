@@ -151,6 +151,36 @@ enum CoTBuilder {
         )
     }
 
+    // MARK: - Routes (server/skitak/routes.py)
+
+    static let routesType = "t-x-skitak-routes"
+
+    static func saveRouteEvent(_ route: Route) -> String {
+        routesEvent(
+            "<save id=\"\(route.id)\" name=\"\(escape(route.name))\" public=\"\(route.isPublic ? 1 : 0)\""
+                + " line=\"\(RouteLine.text(route.points))\">"
+                + route.teams.map { "<team id=\"\(escape($0))\"/>" }.joined()
+                + route.people.map { "<person id=\"\(escape($0))\"/>" }.joined() + "</save>"
+        )
+    }
+
+    static func deleteRouteEvent(id: String) -> String { routesEvent("<delete id=\"\(id)\"/>") }
+
+    static func askForRoutesEvent(having routes: [Route]) -> String {
+        routesEvent("<ask/>" + routes.compactMap { route in
+            route.version.map { "<has id=\"\(route.id)\" v=\"\(escape($0))\"/>" }
+        }.joined())
+    }
+
+    private static func routesEvent(_ detail: String) -> String {
+        event(
+            uid: UUID().uuidString, type: routesType, how: "h-g-i-g-o",
+            time: Date(), staleAfter: 10 * 60, point: noPoint, detail: detail
+        )
+    }
+
+    // MARK: - Pieces
+
     /// As long as the server keeps them
     private static let shareFor: TimeInterval = 7 * 24 * 60 * 60
 
@@ -163,8 +193,6 @@ enum CoTBuilder {
         }
         return (dest.isEmpty ? "" : "<marti>\(dest)</marti>") + "<__skitak/>"
     }
-
-    // MARK: - Pieces
 
     private static func event(
         uid: String, type: String, how: String,

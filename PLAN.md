@@ -230,7 +230,7 @@ Guides see all teams. Teams see within their team and guides only. No custom rou
 - [ ] Session dashboard: client list, battery levels, last seen, connection status
 - [ ] Historical sessions: browse past sessions, compare tracks
 - [ ] Client profile: session history, total distance, regular routes
-- [ ] Route pre-load: guide uploads a planned route (GPX/KMZ), clients see it on their map
+- [x] Routes: anyone draws or uploads one (GPX), shares it with people, teams or everyone, and exports it
 
 **Map overlays (server-pushed)**
 - [ ] Weather overlay (Met Office / OpenWeatherMap API → CoT overlay events)

@@ -82,12 +82,17 @@ def replace_account(callsign: str, token: str) -> str | None:
         {"new": new, "token": token},
     )
     account = create_device_user(new)  # commits the above too
-    for table in ("euds", "skitak_shared"):
+    for table in ("euds", "skitak_shared", "skitak_saved_routes"):
         db.session.execute(
             text(f"""UPDATE {table} SET user_id = :new
                      WHERE user_id = (SELECT id FROM "user" WHERE username = :old)"""),
             {"new": account.id, "old": callsign},
         )
+    db.session.execute(  # routes that others shared with them
+        text("""UPDATE skitak_saved_routes SET people = array_replace(people, u.id, :new)
+                FROM "user" u WHERE u.username = :old AND u.id = ANY(people)"""),
+        {"new": account.id, "old": callsign},
+    )
     db.session.commit()
     return new
 

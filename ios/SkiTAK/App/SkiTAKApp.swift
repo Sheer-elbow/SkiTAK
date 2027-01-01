@@ -15,10 +15,15 @@ struct SkiTAKApp: App {
                 .environmentObject(model.cot)
                 .environmentObject(model.group)
                 .environmentObject(model.shared)
+                .environmentObject(model.routes)
                 .environmentObject(deepLinkHandler)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
-                    deepLinkHandler.handle(url, knownServer: model.cot.configuration?.host)
+                    if url.isFileURL {
+                        model.routes.open(url, fromAnotherApp: true)
+                    } else {
+                        deepLinkHandler.handle(url, knownServer: model.cot.configuration?.host)
+                    }
                 }
                 .onAppear { model.resume() }
                 .onChange(of: scenePhase) { _, phase in

@@ -133,19 +133,6 @@ CREATE TABLE IF NOT EXISTS skitak_saved_team_clients (
 -- Admins: their phone sees everyone, and everyone sees them
 ALTER TABLE skitak_clients ADD COLUMN IF NOT EXISTS sees_everyone BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Planned routes — guide uploads a GPX, clients see it on their map
-CREATE TABLE IF NOT EXISTS skitak_routes (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    session_id      UUID REFERENCES skitak_sessions(id) ON DELETE CASCADE,
-    name            TEXT NOT NULL,
-    geometry        GEOGRAPHY(LINESTRING, 4326) NOT NULL,
-    point_count     INTEGER NOT NULL,
-    uploaded_by     TEXT,
-    uploaded_at     TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_routes_session ON skitak_routes (session_id);
-
 -- Geofences — keep_in (boundary: alert when a client leaves) or
 -- keep_out (hazard: alert when a client enters)
 CREATE TABLE IF NOT EXISTS skitak_geofences (
@@ -198,4 +185,17 @@ CREATE TABLE IF NOT EXISTS skitak_shared (
     audience        TEXT[] NOT NULL,         -- OTS groups and phone queues
     cot             TEXT NOT NULL,
     sent_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Routes people draw or upload, kept until they delete them. See routes.py for
+-- who can see one. (skitak_routes, one per session, is from before these.)
+CREATE TABLE IF NOT EXISTS skitak_saved_routes (
+    id              UUID PRIMARY KEY,
+    user_id         INTEGER NOT NULL,        -- the account it belongs to
+    name            TEXT NOT NULL,
+    points          JSONB NOT NULL,          -- [[lat, lon], ...], perhaps with heights
+    is_public       BOOLEAN NOT NULL,        -- everyone on this server
+    teams           TEXT[] NOT NULL,         -- OTS groups
+    people          INTEGER[] NOT NULL,      -- accounts
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -10,7 +10,8 @@ final class MapTests: XCTestCase {
         let layers = try XCTUnwrap(style["layers"] as? [[String: Any]])
         let visible = layers.filter { ($0["layout"] as? [String: String])?["visibility"] == "visible" }
         XCTAssertEqual(visible.compactMap { $0["id"] as? String }, ["ign", "slopes", "slopes-italy"])
-        XCTAssertEqual(layers.count, (style["sources"] as? [String: Any])?.count)
+        // One source for each, apart from the routes' three layers
+        XCTAssertEqual(layers.count, try XCTUnwrap(style["sources"] as? [String: Any]).count + 2)
     }
 
     func testOpensOnOpenStreetMapInTheUKOnly() {

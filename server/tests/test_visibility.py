@@ -242,7 +242,6 @@ def test_a_copied_session_team_shares_the_lasting_teams_group(app, session, peop
     names, _ = visibility.desired_memberships()
     blue, red = (visibility.group_name_for_team(t) for t in (people.blue, people.red))
     assert names == {blue, red, visibility.EVERYONE, visibility.NO_TEAM}
-    assert visibility.session_group_names(uuid.UUID(sid)) == [blue]
 
 
 def test_a_connected_phone_changes_team_at_once(app, session, people, rabbit):

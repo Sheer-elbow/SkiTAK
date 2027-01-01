@@ -7,8 +7,8 @@ import WebKit
 /// shows its web version, from files in the app (Resources/map3d). Once an iPhone
 /// release has 3D ground, GroupMapView can do it, and this file and that folder can go.
 ///
-/// The page is given map layers, pictures of markers and positions, and nothing
-/// else: no names as text, messages, certificates or server address.
+/// The page is given map layers, pictures of markers, positions and routes' lines, and
+/// nothing else: no names as text, messages, certificates or server address.
 struct Map3DView: UIViewRepresentable {
     let map: GroupMapView
     /// 3D stopped or wouldn't start: go back to the flat map
@@ -51,6 +51,7 @@ struct Map3DView: UIViewRepresentable {
         var isFinished = false
         private var isReady = false
         private var pictures: [String: (appearance: MarkerAppearance, url: String)] = [:]
+        private var shownLines: [MapLine] = []
 
         init(_ view: Map3DView) { self.view = view }
 
@@ -101,16 +102,18 @@ struct Map3DView: UIViewRepresentable {
                 let (coordinate, appearance) = marker
                 return [
                     "id": id, "lat": coordinate.latitude, "lon": coordinate.longitude,
-                    "label": appearance.label, "picture": picture(of: appearance, for: id),
+                    "label": appearance.label.isEmpty ? appearance.name : appearance.label, "picture": picture(of: appearance, for: id),
                     "opacity": appearance.isFaded ? "0.5" : "1",
                     // Someone in trouble must stand out even behind a mountain
                     "behindHill": appearance.isSOS ? "1" : appearance.isFaded ? "0.35" : "0.6",
-                    "canTap": id != GroupMapView.ownID && id != GroupMapView.pointID,
+                    "canTap": map.canTap(id),
                 ]
             }
-            run("show(visible, markers); return true", [
+            run("show(visible, markers, lines); return true", [
                 "visible": [map.base] + map.overlays, "markers": markers,
+                "lines": map.lines == shownLines ? NSNull() : MapLine.features(map.lines) as Any,
             ], on: web)
+            shownLines = map.lines
             if let move = map.cameraMove, move != map.camera.lastMove, !move.points.isEmpty {
                 map.camera.lastMove = move
                 run("go(points); return true", ["points": move.points.map { [$0.longitude, $0.latitude] }], on: web)
@@ -134,15 +137,12 @@ struct Map3DView: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
             let map = view.map
-            if kind == "marker", let id = body["id"] as? String, let marker = map.markers()[id] {
-                map.selection = marker.1.isPlace ? .shared(id) : .person(id)
-                return
-            }
+            if kind == "marker", let id = body["id"] as? String { return map.tapped(marker: id) }
             guard let latitude = body["lat"] as? Double, let longitude = body["lon"] as? Double else { return }
             let place = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             guard CLLocationCoordinate2DIsValid(place) else { return }
             if kind == "point" {
-                map.selection = .point(latitude: latitude, longitude: longitude)
+                map.tapped(place, line: body["line"] as? String)
             } else if kind == "moved", let zoom = body["zoom"] as? Double {
                 map.moved(to: place, zoom: zoom)
             }

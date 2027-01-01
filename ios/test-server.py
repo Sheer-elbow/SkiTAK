@@ -13,7 +13,7 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18093  another member's certificate, posing as the server
     18092  normal, with two other people in the group, who have sent a message
            and shared a point. One of them sends an SOS once the phone has
-           cancelled its own, until the phone clears it
+           cancelled its own, until the phone clears it. One shares a route
     18443  the invite page's enrolment reply, over HTTPS, for any token
 
 Each event received is acknowledged with one naming who sent what.
@@ -123,6 +123,31 @@ def catch_up(sos_open):
         f'<link uid="TEST-1" parent_callsign="SwiftHare22" relation="p-p"/>{dest}'), "")
 
 
+ROUTE = ElementTree.fromstring(
+    '<route id="0a000000-0000-4000-8000-000000000001" v="1" name="Morning loop" by="SwiftHare22" to="Family"'
+    ' own="0" public="0" line="45.4590,6.8975,2100 45.4575,6.9000,2150 45.4580,6.9040,2200"/>')
+
+
+def change_route(event, routes):
+    """What server/skitak/routes.py does with a route that the phone saves or deletes."""
+    for saved in event.iter("save"):
+        route = ElementTree.Element("route", {
+            **saved.attrib, "v": str(len(routes) + 1), "by": CALLSIGN, "own": "1",
+            "to": "Family" if saved.find("team") is not None else ""})
+        route.extend(saved)
+        routes[saved.get("id")] = route
+    for deleted in event.iter("delete"):
+        routes.pop(deleted.get("id"), None)
+    return ["<changed/>"]
+
+
+def route_answer(routes):
+    yield from (ElementTree.tostring(route, encoding="unicode") for route in routes.values())
+    has = "".join(f'<has id="{key}" v="{route.get("v")}"/>' for key, route in routes.items())
+    yield ('<routes><team id="skitak-1" name="Family" color="Orange"/>'
+           f'<person id="7" name="SwiftHare22"/>{has}</routes>')
+
+
 class GroupHandler(socketserver.BaseRequestHandler):
     """Events in the form OpenTAKServer 1.8.4 passes them on."""
 
@@ -130,6 +155,7 @@ class GroupHandler(socketserver.BaseRequestHandler):
         self.request.do_handshake()
         self.request.settimeout(1)
         received, step, sos_open = b"", 0, False
+        routes = {ROUTE.get("id"): ROUTE}
         while True:
             try:
                 data = self.request.recv(65536)
@@ -148,6 +174,10 @@ class GroupHandler(socketserver.BaseRequestHandler):
                         f'<icon path="1/Google/dining.png" png="{png}"/>'), ""))
                 elif b'type="t-x-skitak"' in event:
                     self.request.sendall(b"".join(catch_up(sos_open)))
+                if b'type="t-x-skitak-routes"' in event:
+                    xml = ElementTree.fromstring(event[event.index(b"<event"):])
+                    for detail in route_answer(routes) if b"<ask/>" in event else change_route(xml, routes):
+                        self.request.sendall(group_event("routes", "", "t-x-skitak-routes", 0, 0, detail, ""))
                 if b"<__skitak/>" in event:  # the sender's own copy, to confirm it
                     self.request.sendall(event[event.index(b"<event"):])
                 if b'type="b-a-o-can"' in event:

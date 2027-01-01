@@ -14,6 +14,10 @@ What it does today:
   (admins can also write to everyone), working with iTAK,
   TAK Aware and the website. Points have the same
   icons in each. The last 7 days stay on the phone, to read without signal
+- **Routes**: draw one by tapping the map or open a GPX file, and keep it to yourself,
+  share it with people or teams, or make it public, which means everyone on your
+  server. They stay on the phone, to see without signal, and export as GPX (needs the
+  matching server)
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
   its dates. For Tignes and Val d'Isère it links to Météo-France for now
@@ -95,6 +99,8 @@ with what `CoTBuilder` puts in its events.
 | `Map/` | Map sources (`MapLayers`), the MapLibre view, height and slope (`Terrain`) |
 | `Group/` | Reads other people's positions and SOS from the server's events |
 | `Group/ShareStore` | Messages and shared points. Who gets them is up to the server (`server/skitak/sharing.py`) |
+| `Group/RouteStore` | Routes. Who can see each one is up to the server (`server/skitak/routes.py`) |
+| `Map/RouteLine` | Reads and writes GPX files, and shortens long ones. The website does the same (`dashboard/src/lib/routes.ts`) |
 | `Location/` | GPS, which fixes to send (`SendPolicy`), CoT messages (`CoTBuilder`) |
 | `Network/CoTClient` | TLS connection to port 8089, reconnecting, sending in order |
 | `Network/EventQueue` | Unsent events, saved to disk; SOS first, then messages, neither ever dropped |
@@ -155,6 +161,7 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
 - iTAK and TAK Aware can't choose a team: what they send to All Chat Rooms goes
   to every team the sender is in.
 - 3D uses more battery than the flat map, so the app always starts flat.
+- A drawn route is straight lines between the points. It doesn't follow pistes.
 - Slope is averaged over 25 m, so short steep steps can be missed.
 - The offline queue keeps the latest 500 positions, about 8 minutes of fast
   skiing. Older ones are dropped.

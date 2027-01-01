@@ -40,7 +40,7 @@ from flask_security import current_user
 from opentakserver.extensions import db
 from sqlalchemy import text
 
-from . import icons, sos
+from . import icons, routes, sos
 from .access import admin_required
 from .direct_messages import PHONES, instructor_queues, phone_queue, queues_to_message
 from .visibility import EVERYONE, GROUP_PREFIX, NO_TEAM
@@ -83,6 +83,8 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
         if paths := [i.get("path", "") for i in event.find_all("icon")]:
             return _pictures(db_session, phone_queue(user_id, uid), paths[:MAX_PICTURES])
         return _catch_up(db_session, user_id, uid)
+    if event.get("type") == routes.ROUTES:
+        return routes.from_phone(db_session, user_id, uid, event)
     if event.get("type") == sos.CLEAR:
         return sos.clear_from_phone(db_session, user_id, uid, event) if user_id else []
     if event.find("emergency") and not sos.may_pass(db_session, uid, event):

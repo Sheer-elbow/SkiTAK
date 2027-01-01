@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// About the person or place last tapped on the map
+/// About the person, place or route last tapped on the map
 struct SelectionCard: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var group: GroupStore
@@ -9,6 +9,8 @@ struct SelectionCard: View {
     @EnvironmentObject var locationManager: LocationManager
 
     let selection: MapSelection
+    let onShow: (Route) -> Void
+    let onEdit: (Route) -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -26,6 +28,8 @@ struct SelectionCard: View {
                 }
             case .shared(let id):
                 sharedPoint(id)
+            case .route(let id):
+                RouteDetails(id: id, onShow: onShow, onEdit: onEdit, onClose: onClose)
             }
             Spacer(minLength: 8)
             Button(action: onClose) {

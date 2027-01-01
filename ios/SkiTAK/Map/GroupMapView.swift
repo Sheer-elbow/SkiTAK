@@ -7,6 +7,7 @@ enum MapSelection: Equatable {
     case person(String)
     case point(latitude: Double, longitude: Double)
     case shared(String)
+    case route(String)
 }
 
 /// A one-off instruction to move the map
@@ -37,6 +38,9 @@ struct GroupMapView: UIViewRepresentable {
     let alerts: [GroupStore.SOS]
     /// With their pictures, if they have one
     let points: [(ShareStore.Item, Data?)]
+    let lines: [MapLine]
+    /// While a route is being drawn, taps add and move its points and nothing else
+    @Binding var draft: RouteDraft?
     let ownPosition: CLLocationCoordinate2D?
     let camera: MapCamera
     let cameraMove: CameraMove?
@@ -85,6 +89,34 @@ struct GroupMapView: UIViewRepresentable {
 
     static let ownID = "own-position"
     static let pointID = "tapped-point"
+    private static let draftID = "draft-"
+
+    var isDrawing: Bool { draft?.isDrawing == true }
+
+    func canTap(_ marker: String) -> Bool {
+        isDrawing ? marker.hasPrefix(Self.draftID) : marker != Self.ownID && marker != Self.pointID
+    }
+
+    func tapped(marker id: String) {
+        guard canTap(id) else { return }
+        if isDrawing {
+            if let index = Int(id.dropFirst(Self.draftID.count)) { draft?.tap(point: index) }
+        } else if let appearance = markers()[id]?.1 {
+            selection = appearance.isPlace ? .shared(id) : .person(id)
+        }
+    }
+
+    /// `line` is a route's, if the tap was on one
+    func tapped(_ place: CLLocationCoordinate2D, line: String?) {
+        guard let point = RoutePoint(latitude: place.latitude, longitude: place.longitude) else { return }
+        if isDrawing {
+            draft?.tap(at: point)
+        } else if let line {
+            selection = .route(line)
+        } else {
+            selection = .point(latitude: place.latitude, longitude: place.longitude)
+        }
+    }
 
     func moved(to center: CLLocationCoordinate2D, zoom: Double) {
         camera.center = center
@@ -102,6 +134,7 @@ struct GroupMapView: UIViewRepresentable {
 
         private var view: GroupMapView
         private var annotations: [String: MarkerAnnotation] = [:]
+        private var shownLines: [MapLine] = []
 
         init(_ view: GroupMapView) {
             self.view = view
@@ -109,7 +142,10 @@ struct GroupMapView: UIViewRepresentable {
 
         func update(_ map: MLNMapView, to view: GroupMapView) {
             self.view = view
-            if let style = map.style { showLayers(in: style) }
+            if let style = map.style {
+                showLayers(in: style)
+                if view.lines != shownLines { showLines(in: style) }
+            }
             showMarkers(on: map)
             if let move = view.cameraMove, move != view.camera.lastMove {
                 view.camera.lastMove = move
@@ -119,6 +155,15 @@ struct GroupMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             showLayers(in: style)
+            showLines(in: style)
+        }
+
+        private func showLines(in style: MLNStyle) {
+            guard let source = style.source(withIdentifier: MapLine.source) as? MLNShapeSource,
+                  let shape = try? MLNShape(data: MapLine.json(view.lines), encoding: String.Encoding.utf8.rawValue)
+            else { return }
+            source.shape = shape
+            shownLines = view.lines
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
@@ -191,7 +236,14 @@ struct GroupMapView: UIViewRepresentable {
                     label: "You", colour: .systemBlue, isFaded: false, isSOS: false, isSelected: false
                 ))
             }
-            if case .point(let latitude, let longitude)? = view.selection {
+            if view.isDrawing, let draft = view.draft {
+                for (index, point) in draft.route.points.enumerated() {
+                    wanted["\(GroupMapView.draftID)\(index)"] = (point.coordinate, MarkerAppearance(
+                        label: "", colour: UIColor(rgb: index == 0 ? 0x22C55E : 0x1F2937), isFaded: false, isSOS: false,
+                        isSelected: draft.picked == index, name: "Route point \(index + 1)"
+                    ))
+                }
+            } else if case .point(let latitude, let longitude)? = view.selection {
                 wanted[GroupMapView.pointID] = (
                     CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
                     MarkerAppearance(label: "", colour: .black, isFaded: false, isSOS: false, isSelected: true)
@@ -252,18 +304,20 @@ struct GroupMapView: UIViewRepresentable {
             guard let map = recogniser.view as? MLNMapView else { return }
             let tap = recogniser.location(in: map)
             let nearest = annotations.values
-                .filter { $0.id != GroupMapView.ownID && $0.id != GroupMapView.pointID }
+                .filter { view.canTap($0.id) }
                 .map { annotation -> (MarkerAnnotation, CGFloat) in
                     let place = map.convert(annotation.coordinate, toPointTo: map)
                     return (annotation, hypot(place.x - tap.x, place.y - tap.y))
                 }
                 .min { $0.1 < $1.1 }
             if let nearest, nearest.1 < 32 {
-                let marker = nearest.0
-                view.selection = marker.appearance.isPlace ? .shared(marker.id) : .person(marker.id)
+                view.tapped(marker: nearest.0.id)
             } else {
-                let coordinate = map.convert(tap, toCoordinateFrom: map)
-                view.selection = .point(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                let line = map.visibleFeatures(
+                    in: CGRect(x: tap.x - 12, y: tap.y - 12, width: 24, height: 24),
+                    styleLayerIdentifiers: [MapLine.layer]
+                ).first?.attribute(forKey: "id") as? String
+                view.tapped(map.convert(tap, toCoordinateFrom: map), line: line)
             }
         }
     }
@@ -280,6 +334,8 @@ struct MarkerAppearance: Equatable {
     /// Drawn as its picture or as a ringed spot, so that it isn't taken for a person
     var isPlace = false
     var picture: Data?
+    /// For VoiceOver, if there is no label
+    var name = "Chosen point"
 }
 
 private final class MarkerAnnotation: MLNPointAnnotation {
@@ -351,6 +407,6 @@ final class MarkerView: MLNAnnotationView {
         name.frame = CGRect(x: (bounds.width - width) / 2, y: 29, width: width, height: 18)
 
         alpha = appearance.isFaded ? 0.5 : 1
-        accessibilityLabel = text.isEmpty ? "Chosen point" : text
+        accessibilityLabel = text.isEmpty ? appearance.name : text
     }
 }
