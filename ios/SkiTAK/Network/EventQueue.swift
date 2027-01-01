@@ -53,8 +53,10 @@ final class EventQueue {
         let oldFile = directory.appendingPathComponent("cot-queue.json")
         if let data = try? Data(contentsOf: oldFile),
            let saved = try? JSONDecoder().decode([QueuedEvent].self, from: data) {
-            saved.forEach(add)
-            try? FileManager.default.removeItem(at: oldFile)
+            saved.filter { old in !events.contains { $0.id == old.id } }.forEach(add)
+            if run("SELECT id FROM events").count == events.count {  // all safely over
+                try? FileManager.default.removeItem(at: oldFile)
+            }
         }
     }
 

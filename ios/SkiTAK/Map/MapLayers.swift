@@ -104,6 +104,19 @@ enum MapLayers {
         layer == inApp || layer.id == base || overlays.contains(layer.id)
     }
 
+    /// The map doesn't say when its tiles fail. This asks for the headers of one,
+    /// above Tignes, without using a saved copy.
+    static func slopesCanLoad(session: URLSession = .shared) async -> Bool {
+        let tile = slopes.tiles[0].replacingOccurrences(of: "{z}", with: "12")
+            .replacingOccurrences(of: "{x}", with: "2126").replacingOccurrences(of: "{y}", with: "1465")
+        var request = URLRequest(
+            url: URL(string: tile)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5
+        )
+        request.httpMethod = "HEAD"
+        let reply = try? await session.data(for: request).1 as? HTTPURLResponse
+        return reply?.statusCode == 200
+    }
+
     // MARK: - Style
 
     /// One style holding every layer. Switching layers only changes which are

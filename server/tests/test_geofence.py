@@ -95,7 +95,7 @@ def test_keep_in_transitions(session):
     assert len(emitted) == 2
 
 
-def test_positions_from_earlier_change_nothing(session):
+def test_positions_from_earlier_change_nothing(session, monkeypatch):
     """A phone back in signal sends the newest position first, then the rest."""
     sid = _session(session)
     create_geofence(session, sid, "Boundary", "keep_in", polygon=SQUARE)
@@ -110,10 +110,12 @@ def test_positions_from_earlier_change_nothing(session):
     assert check(OUTSIDE, -60) == []
     assert [e["event_type"] for e in check(OUTSIDE, 0)] == ["violation"]
     assert check(INSIDE, -30) == []
-    # A fast clock must not silence the phone once it is put right
-    check(OUTSIDE, 600)
-    events = monitor.check(session, sid, "DEV-3", "CarlU", *INSIDE)
-    assert [e["event_type"] for e in events] == ["cleared"]
+    # The same when the phone's clock is fast
+    assert check(OUTSIDE, 600) == []
+    assert check(INSIDE, 590) == []
+    # which must not silence the phone for long once it is put right
+    monkeypatch.setattr("skitak.geofence.OLDER_IGNORED_S", 0)
+    assert [e["event_type"] for e in check(INSIDE, 1)] == ["cleared"]
 
 
 def test_keep_out_transitions(session):

@@ -33,6 +33,16 @@ final class MapTests: XCTestCase {
         XCTAssertTrue(MapLayers.styleJSON(base: "topo", overlays: []).contains("mbtiles:"))
     }
 
+    func testKnowsWhenSlopeColoursCannotLoad() async {
+        defer { FakeServers.replies = [:] }
+        FakeServers.replies = [FakeServers.ign: Data()]
+        let withSignal = await MapLayers.slopesCanLoad(session: FakeServers.session())
+        XCTAssertTrue(withSignal)
+        FakeServers.replies = [:]
+        let without = await MapLayers.slopesCanLoad(session: FakeServers.session())
+        XCTAssertFalse(without)
+    }
+
     /// The 3D page is allowed to reach the map services, and nothing else
     func test3DPageReachesOnlyTheMapServices() throws {
         let page = String(decoding: try XCTUnwrap(Map3DFiles.file(at: "/index.html")).data, as: UTF8.self)

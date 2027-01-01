@@ -64,7 +64,7 @@ struct MapScreen: View {
                 }
                 notices
                 Spacer()
-                if [MapLayers.osm.id, MapLayers.inApp.id].contains(base) || (is3D && base == MapLayers.topo.id) { OpenStreetMapCredit() }
+                OpenStreetMapCredit()  // always, as the map in the app shows wherever another can't load
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
@@ -232,6 +232,8 @@ private struct OpenStreetMapCredit: View {
 
 /// What the slope colours mean, and what they don't
 private struct SlopeLegend: View {
+    @State private var canLoad = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
@@ -244,12 +246,25 @@ private struct SlopeLegend: View {
                     }
                 }
             }
-            Text("Steepness only, not a sign that a slope is safe.")
-                .foregroundStyle(.secondary)
+            if canLoad {
+                Text("Steepness only, not a sign that a slope is safe.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Label("No connection, so colours may be missing. A slope without colour may still be steep.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("slopes-missing")
+            }
         }
         .font(.caption)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .task {
+            while !Task.isCancelled {
+                canLoad = await MapLayers.slopesCanLoad()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
     }
 }

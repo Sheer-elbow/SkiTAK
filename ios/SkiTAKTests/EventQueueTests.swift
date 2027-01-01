@@ -77,6 +77,17 @@ final class EventQueueTests: XCTestCase {
         XCTAssertEqual(EventQueue(directory: directory).count, 0)
     }
 
+    func testKeepsTheOlderVersionsFileUntilItIsSafelyOver() throws {
+        // A folder in the database's place, so it can't be opened
+        let inTheWay = directory.appendingPathComponent("cot-queue.sqlite")
+        try FileManager.default.createDirectory(at: inTheWay, withIntermediateDirectories: true)
+        let saved = [EventQueue.QueuedEvent(id: UUID(), xml: "SOS", kind: .sos)]
+        try JSONEncoder().encode(saved).write(to: directory.appendingPathComponent("cot-queue.json"))
+        XCTAssertEqual(EventQueue(directory: directory).next()?.xml, "SOS")
+        try FileManager.default.removeItem(at: inTheWay)
+        XCTAssertEqual(drain(EventQueue(directory: directory)), ["SOS"])
+    }
+
     func testCancellingWithdrawsAnUnsentSOS() {
         let queue = EventQueue(directory: directory)
         queue.enqueue(xml: "1")

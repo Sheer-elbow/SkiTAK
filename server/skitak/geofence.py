@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 FENCE_TYPES = ("keep_in", "keep_out")
 FENCE_CACHE_TTL_S = 30
+OLDER_IGNORED_S = 120
 
 
 class GeofenceError(ValueError):
@@ -180,7 +181,7 @@ class GeofenceMonitor:
     def __init__(self, emit: Callable[[dict[str, Any]], None] | None = None):
         self._emit = emit
         self._violating: dict[tuple[str, str], bool] = {}
-        self._latest: dict[str, datetime] = {}
+        self._latest: dict[str, tuple[datetime, float]] = {}  # and when it came
         self._fence_count_cache: dict[str, tuple[int, float]] = {}
 
     def session_has_fences(self, db: Session, session_id: uuid.UUID) -> bool:
@@ -212,12 +213,14 @@ class GeofenceMonitor:
             return []
 
         # A phone back in signal sends where it is now, then where it has been,
-        # which must not raise or clear an alert. A phone's clock may be fast.
-        now = datetime.now(timezone.utc)
-        recorded_at = min(recorded_at or now, now)
-        if recorded_at < self._latest.get(tak_uid, recorded_at):
+        # which must not raise or clear an alert. If nothing newer comes for a
+        # while, the phone's clock was put back, as phones report every 30 s.
+        now = time.monotonic()
+        recorded_at = recorded_at or datetime.now(timezone.utc)
+        latest, came = self._latest.get(tak_uid, (recorded_at, now))
+        if recorded_at < latest and now - came < OLDER_IGNORED_S:
             return []
-        self._latest[tak_uid] = recorded_at
+        self._latest[tak_uid] = (recorded_at, now)
 
         transitions = []
         for fence in active_fences_with_containment(db, session_id, lat, lon):
