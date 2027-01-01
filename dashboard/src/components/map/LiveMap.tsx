@@ -184,7 +184,7 @@ export function LiveMap() {
         popup.appendChild(Object.assign(document.createElement('div'), { textContent: text, className }))
       }
       line(item.text, 'font-medium text-sm')
-      line(`From ${item.sender}${item.teams.length ? ` to ${item.teams.join(', ')}` : ''}`, 'text-xs text-gray-400')
+      line(`From ${item.sender}${item.to.length ? ` to ${item.to.join(', ')}` : ''}`, 'text-xs text-gray-400')
       const remove = document.createElement('button')
       remove.textContent = 'Remove for everyone'
       remove.className = 'mt-2 text-xs text-accent-red'

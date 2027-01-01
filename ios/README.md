@@ -8,7 +8,8 @@ What it does today:
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
-- **Team chat and shared points**, to one team or one person, working with iTAK,
+- **Team chat and shared points**, to a team, its instructors or one person
+  (admins can also write to everyone), working with iTAK,
   TAK Aware and the website. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain

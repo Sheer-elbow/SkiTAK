@@ -12,7 +12,7 @@ final class ShareStore: ObservableObject {
         let name: String
     }
 
-    /// Who to send to: a team, or one person by their phone's ID
+    /// Who to send to: a team or other choice from the server, or one person by their phone's ID
     enum Recipient: Hashable {
         case team(Team)
         case person(uid: String, name: String)
@@ -36,7 +36,7 @@ final class ShareStore: ObservableObject {
         let senderUID: String
         /// Nil if the sender's app can't choose a team
         let teamID: String?
-        /// Sent to chosen people, not to a team
+        /// Sent to one person, or to instructors, so answers go to the sender
         let isDirect: Bool
         let time: Date
         let latitude: Double
@@ -91,8 +91,7 @@ final class ShareStore: ObservableObject {
     /// "Maya to Family", as far as is known
     func destination(of item: Item) -> String? {
         if item.isOwn, let recipient = item.recipient { return recipient }
-        if item.isDirect { return item.isOwn ? nil : "you" }
-        return teams.first { $0.id == item.teamID }?.name
+        return teams.first { $0.id == item.teamID }?.name ?? (item.isDirect && !item.isOwn ? "you" : nil)
     }
 
     // MARK: - From the server

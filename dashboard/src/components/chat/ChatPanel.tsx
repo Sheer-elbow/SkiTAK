@@ -7,19 +7,21 @@ import { useStore } from '@/store'
 
 const field = 'min-w-0 bg-surface border border-surface-border rounded-lg px-2 py-1.5 text-sm'
 
-/** Team chat, and naming a point that is about to be shared. */
+/** Chat with teams and people, and naming a point that is about to be shared. */
 export function ChatPanel() {
   const { data, isError } = useShared()
   const send = useSharedChange(sharedApi.send)
   const newPoint = useStore((s) => s.newPoint)
   const setNewPoint = useStore((s) => s.setNewPoint)
-  const [team, setTeam] = useState<string | null>(null)
+  const [to, setTo] = useState<string | null>(null)
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
 
   const teams = data?.teams ?? []
+  const people = data?.people ?? []
   const messages = data?.items.filter((i) => i.kind === 'chat') ?? []
-  const chosen = teams.find((t) => t.id === team) ?? teams[0]
+  const chosen = [...teams, ...people].find((c) => c.id === to) ?? teams[0]
   const place = newPoint === 'choosing' ? null : newPoint
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function ChatPanel() {
     const words = text.trim()
     if (!words || !chosen || send.isPending) return
     send.mutate(
-      { team: chosen.id, ...(place ? { name: words, ...place } : { text: words }) },
+      { to: chosen.id, ...(place ? { name: words, ...place } : { text: words }) },
       {
         onSuccess: () => {
           setText('')
@@ -54,7 +56,7 @@ export function ChatPanel() {
           <div key={m.uid} className={clsx('flex flex-col', m.own && 'items-end')}>
             <div className="text-xs text-gray-400 mb-0.5">
               <span className="font-medium text-gray-200">{m.own ? 'You' : m.sender}</span>
-              {m.teams.length > 0 && ` to ${m.teams.join(', ')}`} · {format(new Date(m.sent_at), 'EEE HH:mm')}
+              {m.to.length > 0 && ` to ${m.to.join(', ')}`} · {format(new Date(m.sent_at), 'EEE HH:mm')}
             </div>
             <div
               className={clsx(
@@ -64,6 +66,17 @@ export function ChatPanel() {
             >
               {m.text}
             </div>
+            {people.some((p) => p.id === m.sender_id) && (
+              <button
+                onClick={() => {
+                  setTo(m.sender_id)
+                  input.current?.focus()
+                }}
+                className="self-start text-xs text-accent py-1"
+              >
+                Reply to {m.sender} only
+              </button>
+            )}
           </div>
         ))}
         <div ref={end} />
@@ -75,11 +88,16 @@ export function ChatPanel() {
             aria-label="Send to"
             className={clsx(field, 'flex-1')}
             value={chosen?.id ?? ''}
-            onChange={(e) => setTeam(e.target.value)}
+            onChange={(e) => setTo(e.target.value)}
           >
             {teams.map((t) => (
               <option key={t.id} value={t.id}>To: {t.name}</option>
             ))}
+            <optgroup label="One person">
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>To: {p.name}</option>
+              ))}
+            </optgroup>
           </select>
           <button
             type="button"
@@ -94,6 +112,7 @@ export function ChatPanel() {
         ) : (
           <div className="flex gap-2">
             <input
+              ref={input}
               key={place ? 'point' : 'message'}
               autoFocus={!!place}
               aria-label={place ? 'Name of the point' : 'Message'}

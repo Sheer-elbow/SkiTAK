@@ -136,6 +136,8 @@ struct CoTEvent {
             case "dest":
                 if let group = attributes["group"] {
                     event.destinationGroup = group
+                    // Sent to each instructor's phone, so answers go to the sender
+                    event.isDirect = group == "skitak-instructors"
                 } else if attributes["uid"] != nil || attributes["callsign"] != nil {
                     event.isDirect = true
                 }

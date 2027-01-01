@@ -51,11 +51,11 @@ def catch_up(session, name):
 
 
 def chat(name, body, group=""):
-    return chat_event(f"{name}-uid", name, body, group)
+    return chat_event(f"{name}-uid", name, body, sharing.dest(group))
 
 
 def point(name, label, group=""):
-    return point_event(f"{name}-uid", name, label, 45.45, 6.98, group)
+    return point_event(f"{name}-uid", name, label, 45.45, 6.98, sharing.dest(group))
 
 
 def to(cot, **dest):
@@ -103,6 +103,59 @@ def test_direct_messages_stay_between_two_people(app, session, people):
     assert website(app, session)["items"] == []
 
 
+@pytest.mark.parametrize("make", [chat, point])
+def test_instructors_only(app, session, people, make):
+    # Bob instructs Red, so Ann in Blue can't reach Bob as an instructor
+    call(app, teams.add_team_client, people.red, people.ids["Bob"], body={"instructor": True})
+    visibility.sync_visibility(app)
+    assert send(session, "Ann", make("Ann", "help", sharing.INSTRUCTORS)) == {"Ivy"}
+    assert send(session, "Cat", make("Cat", "help", sharing.INSTRUCTORS)) == {"Bob", "Ivy"}
+    assert send(session, "Ivy", make("Ivy", "hi", sharing.INSTRUCTORS)) == {"Bob"}
+    assert send(session, "Boss", make("Boss", "meet", sharing.INSTRUCTORS)) == {"Bob", "Ivy"}
+    assert send(session, "Zed", make("Zed", "x", sharing.INSTRUCTORS)) == set()
+    assert catch_up(session, "Ann")[2] == ["help"]
+    assert catch_up(session, "Ivy")[2] == ["help", "help", "hi", "meet"]
+    assert [i["to"] for i in website(app, session)["items"]] == [["Instructors"]]  # only Boss's own
+
+
+def test_a_reply_to_an_instructors_message_goes_only_to_its_sender(session, people):
+    """iTAK answers in the room a message came in."""
+    event = BeautifulSoup(chat("Ann", "All Chat Rooms?", sharing.INSTRUCTORS), "xml").event
+    (delivery,) = route(session, user_id(session, "Ann"), "Ann-uid", event)
+    got = BeautifulSoup(delivery.cot, "xml").event
+    assert (got.find("__chat")["id"], got.chatgrp["uid0"], got.chatgrp["uid1"]) == ("Ivy-uid", "Ann-uid", "Ivy-uid")
+    assert (got["uid"], got.remarks.text) == (event["uid"], "All Chat Rooms?")
+
+
+def test_the_website_writes_to_one_person_and_gets_the_reply(app, session, people, rabbit):
+    published = []
+    rabbit.basic_publish = lambda **kw: published.append((kw["exchange"], kw["routing_key"]))
+    ann, boss = (f"person-{user_id(session, n)}" for n in ("Ann", "Boss"))
+    shown = website(app, session)["people"]
+    assert {"Ann", "Bob", "Cat", "Ivy", "Zed"} <= {p["name"] for p in shown}
+    assert boss not in {p["id"] for p in shown}
+
+    assert website(app, session, {"to": ann, "text": "Where are you?"}) == 201
+    assert published == [("dms", queue(session, "Ann"))]
+    web = f"SKITAK-WEB-{user_id(session, 'Boss')}"
+    send(session, "Ann", to(chat("Ann", "Here"), uid=web))
+    send(session, "Ann", to(chat("Ann", "to your phone"), uid="Boss-uid"))
+    send(session, "Ann", to(chat("Ann", "secret"), uid="Bob-uid"))
+    assert [(i["text"], i["to"], i["sender_id"]) for i in website(app, session)["items"]] == [
+        ("Where are you?", ["Ann"], boss), ("Here", ["you"], ann), ("to your phone", ["you"], ann),
+    ]
+
+
+def test_a_phone_cannot_pass_for_the_website(app, session, people):
+    make_administrator(app, session, "Boss")
+    web = f"SKITAK-WEB-{user_id(session, 'Boss')}"
+    session.execute(text("UPDATE euds SET uid = :web WHERE uid = 'Bob-uid'"), {"web": web})
+    session.commit()
+    event = BeautifulSoup(to(chat("Ann", "Here"), uid=web), "xml").event
+    (delivery,) = route(session, user_id(session, "Ann"), "Ann-uid", event)
+    assert delivery.keys == [f"{user_id(session, 'Boss')}.{web}"]
+
+
 def test_leaving_a_team_ends_access_to_what_was_said(app, session, people):
     send(session, "Bob", chat("Bob", "hello"))
     call(app, teams.remove_team_client, people.blue, people.ids["Ann"])
@@ -111,10 +164,10 @@ def test_leaving_a_team_ends_access_to_what_was_said(app, session, people):
 
 
 def test_the_teams_a_phone_can_choose(session, people):
-    assert catch_up(session, "Ann")[0] == ["Blue"]
+    assert catch_up(session, "Ann")[0] == ["Blue", "Instructors"]
     assert catch_up(session, "Ivy")[0] == ["Blue", "Red"]
     assert catch_up(session, "Zed")[0] == ["Admins"]
-    assert catch_up(session, "Boss")[0] == ["Blue", "Red", "Everyone"]
+    assert catch_up(session, "Boss")[0] == ["Blue", "Red", "Instructors", "Everyone"]
 
 
 def test_only_its_owner_can_move_or_remove_a_point(session, people):
@@ -192,18 +245,18 @@ def test_the_website_sends_reads_and_removes(app, session, people, rabbit):
     )
     blue = group(people.blue)
     send(session, "Ann", chat("Ann", "<b>hi</b> & bye".replace("&", "and")))
-    assert website(app, session, {"team": blue, "text": 'Lifts "shut" & <windy>'}) == 201
-    assert website(app, session, {"team": "", "name": "Café", "lat": 45.4, "lon": 6.9}) == 201
+    assert website(app, session, {"to": blue, "text": 'Lifts "shut" & <windy>'}) == 201
+    assert website(app, session, {"to": "", "name": "Café", "lat": 45.4, "lon": 6.9}) == 201
     assert published[0][:3] == ("groups", f"{blue}.OUT", "skitak-everyone.OUT")
 
     seen = website(app, session)
-    assert [t["name"] for t in seen["teams"]] == ["Blue", "Red", "Everyone"]
+    assert [t["name"] for t in seen["teams"]] == ["Blue", "Red", "Instructors", "Everyone"]
     assert [(i["kind"], i["sender"], i["text"], i["own"]) for i in seen["items"]] == [
         ("chat", "Ann", "<b>hi</b> and bye", False),
         ("chat", "Boss", 'Lifts "shut" & <windy>', True),
         ("point", "Boss", "Café", True),
     ]
-    assert seen["items"][0]["teams"] == ["Blue"]
+    assert [i["to"] for i in seen["items"]] == [["Blue"], ["Blue"], ["Everyone"]]
     assert catch_up(session, "Bob")[2] == ["<b>hi</b> and bye", 'Lifts "shut" & <windy>', "Café"]
 
     assert website(app, session, delete=seen["items"][2]["uid"]) == 200
@@ -213,11 +266,14 @@ def test_the_website_sends_reads_and_removes(app, session, people, rabbit):
 
 
 @pytest.mark.parametrize("body, status", [
-    ({"team": "skitak-nowhere", "text": "x"}, 404),
-    ({"team": "", "text": "\x00 "}, 400),
-    ({"team": "", "text": "x" * 251}, 400),
-    ({"team": "", "name": "P", "lat": "nan", "lon": 1}, 400),
-    ({"team": "", "name": "P"}, 400),
+    ({"to": "skitak-nowhere", "text": "x"}, 404),
+    ({"to": "person-0", "text": "x"}, 404),
+    ({"to": ["x"], "text": "x"}, 404),
+    ({"text": "x"}, 404),
+    ({"to": "", "text": "\x00 "}, 400),
+    ({"to": "", "text": "x" * 251}, 400),
+    ({"to": "", "name": "P", "lat": "nan", "lon": 1}, 400),
+    ({"to": "", "name": "P"}, 400),
     ([], 400),
 ])
 def test_the_website_refuses_nonsense(app, session, people, body, status):

@@ -72,6 +72,14 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(store.messages.first?.isDirect, true)
     }
 
+    func testAnswersToAnInstructorsMessageGoToItsSender() {
+        store.receive(message("1", "Help", extra: "<marti><dest group=\"skitak-instructors\"/></marti>"))
+        XCTAssertEqual(store.messages.first?.isDirect, true)
+        XCTAssertEqual(store.messages.first.flatMap(store.destination), "you")
+        store.receive(catchUp("<team id=\"skitak-instructors\" name=\"Instructors\"/>"))
+        XCTAssertEqual(store.messages.first.flatMap(store.destination), "Instructors")
+    }
+
     func testCatchingUpDropsPointsRemovedMeanwhile() {
         store.receive(point("LUNCH", "Lunch"))
         store.receive(point("CAR", "Car"))
