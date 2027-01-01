@@ -231,9 +231,11 @@ private struct ForecastSections: View {
                 Text("Couldn't get the forecast. This needs a signal.").foregroundStyle(.orange)
             case .success(let feed)?:
                 if let savedAt = feed.savedAt { SavedNote(date: savedAt) }
-                if let day = feed.content.snow(inNext: 24, from: Date()), let days = feed.content.snow(inNext: 72, from: Date()) {
-                    LabeledContent("New snow forecast", value: "\(centimetres(day)) in 24 hours\n\(centimetres(days)) in 3 days")
+                // A kept copy can cover one day but not three
+                let expected = [(24, "24 hours"), (72, "3 days")].compactMap { hours, name in
+                    feed.content.snow(inNext: hours, from: Date()).map { "\(centimetres($0)) in \(name)" }
                 }
+                if !expected.isEmpty { LabeledContent("New snow forecast", value: expected.joined(separator: "\n")) }
                 // A kept copy can start in the past
                 table(feed.content.steps(inNext: 48, from: Date()),
                       time: .dateTime.weekday(.abbreviated).hour(), in: feed.content.timeZone)
