@@ -17,10 +17,10 @@ struct ChatView: View {
         messages
             .safeAreaInset(edge: .top) { header }
             .safeAreaInset(edge: .bottom) { composer }
-        .onAppear { cotClient.catchUp() }  // in case the teams have changed
-        // Left open in a pocket, it must still notify
-        .onChange(of: scenePhase, initial: true) { shared.isShowingChat = scenePhase == .active }
-        .onDisappear { shared.isShowingChat = false }
+            .onAppear { cotClient.catchUp() }  // in case the teams have changed
+            // Left open in a pocket, it must still notify
+            .onChange(of: scenePhase, initial: true) { shared.isShowingChat = scenePhase == .active }
+            .onDisappear { shared.isShowingChat = false }
     }
 
     private var recipient: ShareStore.Recipient? {
