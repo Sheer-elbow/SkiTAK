@@ -7,8 +7,8 @@ What it does today:
 
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
-- **3D**: a button raises the mountains around Tignes and the Milky Way. The
-  heights are in the app, so only the map pictures need a signal
+- **3D**: a button raises the UK, and the mountains around Tignes and the Milky
+  Way. The heights are in the app, so only the map pictures need a signal
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,

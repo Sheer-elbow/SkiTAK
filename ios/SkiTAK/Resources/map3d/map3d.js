@@ -17,9 +17,12 @@ const withoutRedBrown = (url) =>
 function start(style, center, zoom) {
   const heights = {
     type: 'raster-dem', tiles: [`${location.origin}/heights/{z}/{x}/{y}.webp`], encoding: 'terrarium',
-    tileSize: 256, minzoom: 8, maxzoom: 13, bounds: [6.35, 44.7, 7.35, 45.75],
+    tileSize: 256, minzoom: 8, maxzoom: 13, bounds: [-8.7, 44.7, 7.35, 60.9],
     attribution: 'Heights © IGN, © Regione Piemonte (CC BY 4.0), '
-      + '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">others</a>',
+      + '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">others</a>; UK heights '
+      // The wording their licence asks for
+      + 'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 '
+      + 'provided under COPERNICUS by the European Union and ESA; all rights reserved',
   }
   // MapLibre asks for the ground and the shading to have a source each
   Object.assign(style.sources, { ground: heights, relief: heights })
