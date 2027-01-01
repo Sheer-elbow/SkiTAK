@@ -62,6 +62,21 @@ pasting the link works with older servers too.
 With a free Apple ID, Xcode has to reinstall the app every 7 days. To update it,
 run `git pull` and `xcodegen generate` in `SkiTAK/ios`, then choose your Team again.
 
+## Send it to TestFlight
+
+Needs a paid Apple developer account, and Xcode 26 or later. Apple doesn't review
+builds for internal testers (people added to your App Store Connect account).
+
+1. In Xcode, choose your paid Team, and **Any iOS Device** at the top of the window.
+2. Choose **Product > Archive**, then **Distribute App > TestFlight Internal Only**.
+   The first time, Xcode offers to create the app in App Store Connect. Each
+   upload needs a higher build number (`CURRENT_PROJECT_VERSION` in `project.yml`).
+3. In [App Store Connect](https://appstoreconnect.apple.com/apps), open the app's
+   **TestFlight** tab, make an internal group and add the build and the people.
+
+`PrivacyInfo.xcprivacy` tells Apple what the app sends and why. Keep it in step
+with what `CoTBuilder` puts in its events.
+
 ## How it fits together
 
 | Part | Job |

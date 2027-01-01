@@ -183,7 +183,7 @@ final class WalkthroughTests: XCTestCase {
             let alert = springboard.alerts.firstMatch
             guard alert.waitForExistence(timeout: 5) else { continue }
             picture("permission")
-            let answers = ["Allow While Using App", "Change to Always Allow", "Allow"]
+            let answers = ["Allow While Using App", "Allow"]
             guard let answer = answers.map({ alert.buttons[$0] }).first(where: \.exists) else { return }
             answer.tap()
             answered += 1
