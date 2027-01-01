@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(sos), forKey: Self.sosKey) }
     }
 
+    private var keepsPositionFresh = false
     private static let sosKey = "skitak.sos"
     private let defaults: UserDefaults
     private var subscriptions = Set<AnyCancellable>()
@@ -149,10 +150,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// For "Get help", which shows where you are even while paused. Nothing is sent.
+    func keepPositionFresh(_ on: Bool) {
+        keepsPositionFresh = on
+        if on {
+            location.startTracking()
+        } else {
+            stopIfPaused()
+        }
+    }
+
     /// While paused, only an SOS, its cancelling, or something shared keeps anything running
     private func stopIfPaused() {
         guard !isSharing, sos != .waitingForFix else { return }
-        location.stopTracking()
+        if !keepsPositionFresh { location.stopTracking() }
         if !cot.isUrgentQueued { cot.disconnect() }
     }
 

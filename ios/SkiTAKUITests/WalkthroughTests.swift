@@ -52,14 +52,18 @@ final class WalkthroughTests: XCTestCase {
         waitForLabel(of: status, toContain: "Live", timeout: 30)
 
         app.buttons["SOS"].firstMatch.tap()
-        let send = app.buttons["Send SOS"].firstMatch
+        let send = app.buttons["Send SOS to my group"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 20))
-        picture("confirm-sos")
+        XCTAssertTrue(app.staticTexts["my-position"].waitForExistence(timeout: 20))
+        picture("get-help")
         send.tap()
         let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SOS sent at'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 60))
+        picture("get-help-sos-sent")
+        app.buttons["Close"].firstMatch.tap()
+        pause(1)
         picture("sos-sent")
-        app.buttons["Cancel SOS"].tap()
+        app.buttons["Cancel SOS"].firstMatch.tap()
 
         let theirs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'SOS from BoldFox7'")).firstMatch
         XCTAssertTrue(theirs.waitForExistence(timeout: 30))
@@ -97,7 +101,8 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 20))
         picture("chat")
         XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
-        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
+        app.buttons["Map"].firstMatch.tap()
 
         let place = app.otherElements["map"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))

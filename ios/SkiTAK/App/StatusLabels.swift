@@ -28,7 +28,8 @@ extension LocationManager {
         guard let fix = location else { return "Waiting for a position" }
         let accuracy = Distance.text(fix.horizontalAccuracy)
         let age = Int(Date().timeIntervalSince(fix.timestamp))
-        return age < 15 ? "Within \(accuracy)" : "Within \(accuracy), \(age) s ago"
+        if age < 15 { return "Within \(accuracy)" }
+        return "Within \(accuracy), " + (age < 120 ? "\(age) s ago" : "\(age / 60) min ago")
     }
 
     var warning: String? {
