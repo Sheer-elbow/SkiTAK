@@ -27,7 +27,8 @@ struct GroupMapView: UIViewRepresentable {
     let overlays: Set<String>
     let people: [GroupStore.Person]
     let alerts: [GroupStore.SOS]
-    let points: [ShareStore.Item]
+    /// With their pictures, if they have one
+    let points: [(ShareStore.Item, Data?)]
     let ownPosition: CLLocationCoordinate2D?
     let cameraMove: CameraMove?
     let now: Date
@@ -146,10 +147,12 @@ struct GroupMapView: UIViewRepresentable {
                     isSelected: view.selection == .person(alert.id)
                 ))
             }
-            for point in view.points where wanted[point.id] == nil {
+            for (point, picture) in view.points where wanted[point.id] == nil {
                 wanted[point.id] = (point.coordinate, MarkerAppearance(
-                    label: point.text, colour: .systemOrange, isFaded: !point.isConfirmed, isSOS: false,
-                    isSelected: view.selection == .shared(point.id), isPlace: true
+                    label: point.text,
+                    colour: UIColor(rgb: point.argb.map { UInt32(truncatingIfNeeded: $0) } ?? 0xF59E0B),
+                    isFaded: !point.isConfirmed, isSOS: false,
+                    isSelected: view.selection == .shared(point.id), isPlace: true, picture: picture
                 ))
             }
             if let own = view.ownPosition {
@@ -241,8 +244,9 @@ struct MarkerAppearance: Equatable {
     let isFaded: Bool
     let isSOS: Bool
     let isSelected: Bool
-    /// Drawn as a diamond, so that it isn't taken for a person
+    /// Drawn as its picture or as a ringed spot, so that it isn't taken for a person
     var isPlace = false
+    var picture: Data?
 }
 
 private final class MarkerAnnotation: MLNPointAnnotation {
@@ -263,6 +267,7 @@ private final class MarkerView: MLNAnnotationView {
     static let reuseID = "marker"
 
     private let dot = UIView()
+    private let icon = UIImageView()
     private let name = UILabel()
 
     override init(reuseIdentifier: String?) {
@@ -279,7 +284,12 @@ private final class MarkerView: MLNAnnotationView {
         name.textAlignment = .center
         name.layer.cornerRadius = 4
         name.clipsToBounds = true
+        icon.contentMode = .scaleAspectFit
+        icon.layer.shadowOpacity = 0.5
+        icon.layer.shadowRadius = 2
+        icon.layer.shadowOffset = .zero
         addSubview(dot)
+        addSubview(icon)
         addSubview(name)
         isAccessibilityElement = true
     }
@@ -288,10 +298,15 @@ private final class MarkerView: MLNAnnotationView {
 
     func show(_ appearance: MarkerAppearance) {
         let size: CGFloat = appearance.isSOS || appearance.isSelected ? 24 : 18
-        dot.transform = appearance.isPlace ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
+        dot.isHidden = appearance.isPlace
+        icon.isHidden = !appearance.isPlace
+        icon.image = appearance.picture.flatMap(UIImage.init(data:)) ?? UIImage(systemName: "circle.inset.filled")
+        icon.tintColor = appearance.colour
+        let iconSize: CGFloat = appearance.isSelected ? 34 : 26
+        icon.frame = CGRect(x: bounds.midX - iconSize / 2, y: 14 - iconSize / 2, width: iconSize, height: iconSize)
         dot.bounds = CGRect(x: 0, y: 0, width: size, height: size)
         dot.center = CGPoint(x: bounds.midX, y: 14)
-        dot.layer.cornerRadius = appearance.isPlace ? 2 : size / 2
+        dot.layer.cornerRadius = size / 2
         dot.layer.borderWidth = appearance.isSelected ? 4 : 2.5
         dot.backgroundColor = appearance.isSOS ? .systemRed : appearance.colour
 
