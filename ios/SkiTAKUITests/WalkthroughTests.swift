@@ -185,8 +185,10 @@ final class WalkthroughTests: XCTestCase {
         choice.tap()
         let italy = app.buttons["Milky Way (Via Lattea)"]
         for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
+        pause(1)  // a tap while the list still moves only stops it
         italy.tap()
         pause(8)
+        XCTAssertFalse(italy.exists, "The layers didn't close")
     }
 
     private func readConditions() {
