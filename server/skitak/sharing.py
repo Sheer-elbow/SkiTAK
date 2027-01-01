@@ -127,11 +127,15 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
         if not is_new and not any(i.user_id == user_id for i in _find(db_session, [event["uid"]])):
             return []  # someone else's
     deliveries = []
-    if is_new and kind == "chat" and event.find("__chat", id=ROOM):
-        # In that room, a reply from iTAK would go to all of someone's teams
+    if is_new and kind == "chat":
         deliveries = _deliver(groups, set(), cot, uid)
+        room = event.find("__chat").get("id")
         for queue in sorted(queues):
-            deliveries += _deliver(set(), {queue}, _as_direct(cot, queue.split(".", 1)[1]), uid)
+            owner, phone = queue.split(".", 1)
+            # In the room for all, a reply from iTAK would go to all of someone's teams.
+            # And a chat with one of a person's phones must look like one with each of them.
+            direct = room == ROOM or phone_queue(owner, room) in queues
+            deliveries += _deliver(set(), {queue}, _as_direct(cot, phone) if direct else cot, uid)
     elif is_new:
         deliveries = _deliver(groups, queues, cot, uid)
     if event.find("__skitak"):
