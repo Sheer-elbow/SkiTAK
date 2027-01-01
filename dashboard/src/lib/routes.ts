@@ -101,8 +101,8 @@ export async function withHeights(points: Line): Promise<Line> {
     const [red, green, blue] = tile.data.slice(at, at + 3)
     return [Math.round(red * 256 + green + blue / 256 - 32768)]
   }))
-  const isComplete = found.every((height) => height.length)
-  return points.map(([lat, lon], i) => (isComplete ? [lat, lon, ...found[i]] : [lat, lon]))
+  if (!found.every((height) => height.length)) return points
+  return points.map(([lat, lon], i) => [lat, lon, ...found[i]])
 }
 
 async function loadTile(path: string): Promise<ImageData | null> {

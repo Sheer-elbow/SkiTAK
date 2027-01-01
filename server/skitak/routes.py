@@ -16,7 +16,7 @@ The SkiTAK app sends and gets events of type ROUTES:
   <ask/> with <has id v/> for each route it has. The answer lists who it can
       share with and each route it may see, then sends those that are new to it
 
-When a route changes, the phones concerned are told only to ask again. So a
+When a route or someone's teams change, the phones concerned are told only to ask again. So a
 phone that was out of signal needs nothing special: it asks when it connects.
 
 Other TAK apps get routes shared with their person or team as ordinary TAK
@@ -242,8 +242,7 @@ def _tell(db_session, before, after) -> list[sharing.Delivery]:
             added.add(queue)
         elif old.get(phone):
             removed.add(queue)
-    deliveries = sharing._deliver(
-        set(), app, sharing._event(str(uuid.uuid4()), ROUTES, "<changed/>"), sharing.SERVER_UID)
+    deliveries = _ask_again(app)
     if added:
         deliveries += sharing._deliver(set(), added, _tak_route(after), sharing.SERVER_UID)
     if removed:
@@ -251,6 +250,19 @@ def _tell(db_session, before, after) -> list[sharing.Delivery]:
             f'<link uid="{_tak_uid(before)}" relation="p-p" type="b-m-r"/><__forcedelete/>'
         )), sharing.SERVER_UID)
     return deliveries
+
+
+def _ask_again(queues: set[str]) -> list[sharing.Delivery]:
+    return sharing._deliver(
+        set(), queues, sharing._event(str(uuid.uuid4()), ROUTES, "<changed/>"), sharing.SERVER_UID)
+
+
+def teams_changed(accounts: set[int]) -> None:
+    """Their phones may now see other routes. Those that miss this ask when they next connect."""
+    sharing._publish(_ask_again({phone_queue(p.user_id, p.uid) for p in db.session.execute(
+        text(f"SELECT * FROM {PHONES} p WHERE user_id = ANY(:accounts) AND uid LIKE 'SKITAK-IOS-%'"),
+        {"accounts": list(accounts)},
+    )}))
 
 
 # ── The app ───────────────────────────────────────────────────────────────

@@ -141,6 +141,18 @@ def test_a_phone_is_sent_only_what_is_new_to_it(session, app_phones):
     assert ask(session, "Ann", has)[1].find_all("has") == []
 
 
+def test_a_phone_is_told_to_ask_again_when_its_teams_change(app, session, app_phones, monkeypatch):
+    published = []
+    monkeypatch.setattr(sharing, "_publish", published.extend)
+    session.execute(text("DELETE FROM skitak_saved_team_clients WHERE client_id IN (:a, :b)"),
+                    {"a": app_phones.ids["Ann"], "b": app_phones.ids["Bob"]})
+    session.commit()
+    visibility.sync_visibility(app)
+    [told] = published  # Bob's isn't the SkiTAK app
+    assert told.keys == [f"{user_id(session, 'Ann')}.{phone('Ann')}"]
+    assert "<changed/>" in told.cot
+
+
 def test_leaving_a_team_or_being_blocked_ends_access(app, session, app_phones):
     save(session, "Ann", "team", group(app_phones.blue))
     save(session, "Ann", "public", public=True)

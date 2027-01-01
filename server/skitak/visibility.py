@@ -254,6 +254,12 @@ def sync_visibility(app) -> None:
             raise
     if changed:
         logger.info(f"SkiTAK: updated who {len(changed)} account(s) can see")
+        from .routes import teams_changed  # it needs this module
+        try:
+            teams_changed(changed)
+        except Exception as e:
+            db.session.rollback()
+            logger.warning(f"SkiTAK: could not tell phones to ask for their routes: {e!r}")
 
 
 def try_sync_visibility(app) -> None:
