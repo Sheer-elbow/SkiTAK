@@ -6,6 +6,10 @@ and delivers direct messages by them without looking at groups. So a phone could
 take on someone else's and read their messages. docker/teams/patch.py makes OTS
 use these instead: a queue named after the account the phone signed in with, and
 direct messages only to people who can see the sender.
+
+One person can use several apps, or reinstall one. OTS refuses a second phone with
+the same name, so each is recorded under a name of its own (see record_name), and a
+message to any of a person's phones goes to all of them.
 """
 from __future__ import annotations
 
@@ -28,6 +32,28 @@ def phone_queue(user_id: int | None, uid: str) -> str:
     return f"{user_id or ''}.{uid}"
 
 
+def record_name(db_session, user_id: int | None, uid: str, name: str) -> str:
+    """
+    The name to record a phone under: its own, with a number added if another phone
+    has it or it is someone else's account name. Nobody loses a name to a newcomer.
+    The website shows this name. Other phones show the one the phone itself sends.
+    """
+    # Held until the caller saves the phone, so two can't be given the same name
+    db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext('skitak_record_name'))"))
+    free, number = name, 1
+    while db_session.execute(
+        text("""
+            SELECT 1 FROM euds WHERE callsign = :name AND uid <> :uid
+            UNION ALL
+            SELECT 1 FROM "user" WHERE username = :name AND active AND id IS DISTINCT FROM :user_id
+        """),
+        {"name": free, "uid": uid, "user_id": user_id},
+    ).first():
+        number += 1
+        free = f"{name[:240]} ({number})"
+    return free
+
+
 def queues_to_message(db_session, sender_id: int | None, dests: list[dict]) -> set[str]:
     """The queues a message may go to. `dests` are its <dest> tags' attributes."""
     queues: set[str] = set()
@@ -37,7 +63,7 @@ def queues_to_message(db_session, sender_id: int | None, dests: list[dict]) -> s
         phones = db_session.execute(
             text(f"""
                 SELECT e.user_id, e.uid FROM {PHONES} e
-                WHERE e.{column} = :address AND (
+                WHERE e.user_id IN (SELECT user_id FROM {PHONES} a WHERE a.{column} = :address) AND (
                     e.user_id = :sender OR EXISTS (
                         SELECT 1
                         FROM groups_users reads

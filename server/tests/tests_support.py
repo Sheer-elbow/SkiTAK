@@ -5,6 +5,7 @@ import inspect
 
 from sqlalchemy import text
 
+from skitak.direct_messages import record_name
 from skitak.groups import create_device_user
 
 
@@ -34,6 +35,22 @@ def add_device(session, callsign, uid):
     device.user_id = create_device_user(callsign).id
     session.add(device)
     session.commit()
+
+
+def add_phone(session, account, uid, name):
+    """Another phone connects to someone's account and calls itself `name`.
+    Returns the name it is recorded under, as docker/teams/patch.py does."""
+    user = session.execute(text('SELECT id FROM "user" WHERE username = :a'), {"a": account}).scalar_one()
+    recorded = record_name(session, user, uid, name)
+    session.execute(
+        text("""
+            INSERT INTO euds (uid, callsign, user_id) VALUES (:uid, :name, :user)
+            ON CONFLICT (uid) DO UPDATE SET callsign = :name, user_id = :user
+        """),
+        {"uid": uid, "name": recorded, "user": user},
+    )
+    session.commit()
+    return recorded
 
 
 def clean_accounts(session):
