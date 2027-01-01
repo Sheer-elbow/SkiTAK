@@ -60,6 +60,7 @@ final class WalkthroughTests: XCTestCase {
         let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SOS sent at'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 60))
         picture("get-help-sos-sent")
+        pause(6)  // until the notification stops covering Close
         app.buttons["Close"].firstMatch.tap()
         pause(1)
         picture("sos-sent")
