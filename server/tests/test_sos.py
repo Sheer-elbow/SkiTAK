@@ -162,11 +162,11 @@ def test_a_phone_is_told_about_an_open_sos_when_it_connects(session, people):
 
 
 def test_an_sos_cleared_meanwhile_raises_no_alarm(session, people):
-    last_heard(session, "Bob", minutes_ago=60)   # never saw it
-    last_heard(session, "Ivy", minutes_ago=20)   # saw it, but not that it was cleared
+    last_heard(session, "Ivy", minutes_ago=20)   # saw it, but not its repeat or that it was cleared
     raise_sos(session, "Ann", minutes_ago=30)
+    raise_sos(session, "Ann", minutes_ago=10)
     sos._close(session, "Ann-uid")
-    assert missed(session, "Bob") == []
+    assert missed(session, "Bob") == []          # has never connected before
     assert missed(session, "Ivy") == [("b-a-o-can", "Ann")]
     last_heard(session, "Ivy", minutes_ago=-20)  # has been connected since
     assert missed(session, "Ivy") == []

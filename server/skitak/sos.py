@@ -106,7 +106,8 @@ def _missed(db_session, user_id: int, uid: str) -> list[str]:
         if sos.cancel_time is None:
             if not is_own:
                 events.append(_sos_event(sos))
-        elif last_heard and sos.start_time < last_heard and sos.cancel_time > last_heard - UNNOTICED:
+        elif last_heard and sos.cancel_time > last_heard - UNNOTICED:
+            # Even if this phone never got it. It may have: TAK apps repeat an SOS
             events.append(_cancel_event(sos, sos.cancel_time))
     return events
 
