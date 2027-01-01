@@ -76,6 +76,9 @@ export function LiveMap() {
       syncFences(map.current!, fencesRef.current, drawingRef.current)
     }
     map.current.on('load', syncAll)
+    // OpenTopoMap's zoomed-out pictures are deep red-brown, which in the distance
+    // looks like steep slopes. So use one zoom for the whole view
+    map.current.on('load', (e) => e.target.setSourceTileLodParams(1, 3, baseLayerId('topo')))
     map.current.on('styledata', syncAll)
 
     // Click-to-draw: while drawing, clicks add polygon vertices

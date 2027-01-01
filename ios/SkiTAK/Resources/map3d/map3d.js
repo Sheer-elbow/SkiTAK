@@ -43,11 +43,16 @@ function start(style, center, zoom) {
     }
     tell(nearest ? { kind: 'marker', id: nearest } : { kind: 'point', lat: event.lngLat.lat, lon: event.lngLat.lng })
   })
-  // Credits start folded behind their (i), as on the flat map
-  const credits = document.querySelector('.maplibregl-ctrl-attrib')
-  credits.removeAttribute('open')
-  credits.classList.remove('maplibregl-compact-show')
-  return new Promise((resolve) => map.once('load', () => resolve(true)))
+  return new Promise((resolve) => map.once('load', () => {
+    // Credits start folded behind their (i), as on the flat map
+    const credits = document.querySelector('.maplibregl-ctrl-attrib')
+    credits.removeAttribute('open')
+    credits.classList.remove('maplibregl-compact-show')
+    // OpenTopoMap's zoomed-out pictures are deep red-brown, which in the distance
+    // looks like steep slopes. So use one zoom for the whole view
+    map.setSourceTileLodParams(1, 3, 'topo')
+    resolve(true)
+  }))
 }
 
 function show(visible, wanted) {
