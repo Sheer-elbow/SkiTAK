@@ -14,6 +14,7 @@ struct SkiTAKApp: App {
                 .environmentObject(model.location)
                 .environmentObject(model.cot)
                 .environmentObject(model.group)
+                .environmentObject(model.shared)
                 .environmentObject(deepLinkHandler)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in

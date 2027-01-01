@@ -61,7 +61,8 @@ export function useOtsSocket() {
 function handlePoint(p: PointEvent) {
   if (p.latitude == null || p.longitude == null) return
   const uid = p.device_uid ?? p.uid
-  if (!uid) return
+  // A marker that a phone shared, not where the phone is
+  if (!uid || p.uid !== uid) return
 
   // Read fresh state — this handler outlives renders (no stale closures)
   useStore.getState().upsertClient({

@@ -22,13 +22,14 @@ final class EventQueueTests: XCTestCase {
         return sent
     }
 
-    func testOldestFirstWithSOSAhead() {
+    func testOldestFirstWithSOSThenMessagesAhead() {
         let queue = EventQueue(directory: directory)
         queue.enqueue(xml: "1")
         queue.enqueue(xml: "2")
+        queue.enqueue(xml: "message", kind: .shared)
         queue.enqueue(xml: "SOS", kind: .sos)
         queue.enqueue(xml: "3")
-        XCTAssertEqual(drain(queue), ["SOS", "1", "2", "3"])
+        XCTAssertEqual(drain(queue), ["SOS", "message", "1", "2", "3"])
     }
 
     func testAFailedSendKeepsItsPlace() {

@@ -4,6 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
 import { escapeHtml } from '@/lib/html'
+import { sharedApi } from '@/api/shared'
+import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
@@ -36,6 +38,9 @@ export function LiveMap() {
   const geofences = useStore((s) => s.geofences)
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
+  const newPoint = useStore((s) => s.newPoint)
+  const shared = useShared().data?.items
+  const { mutate: removePoint } = useSharedChange(sharedApi.removePoint)
   const drawingFence = useStore((s) => s.drawingFence)
   const drawingRef = useRef(drawingFence)
   drawingRef.current = drawingFence
@@ -69,9 +74,10 @@ export function LiveMap() {
 
     // Click-to-draw: while drawing, clicks add polygon vertices
     map.current.on('click', (e) => {
-      if (useStore.getState().drawingFence !== null) {
-        useStore.getState().addDrawingPoint({ lat: e.lngLat.lat, lon: e.lngLat.lng })
-      }
+      const { drawingFence, addDrawingPoint, newPoint, setNewPoint } = useStore.getState()
+      const place = { lat: e.lngLat.lat, lon: e.lngLat.lng }
+      if (drawingFence !== null) addDrawingPoint(place)
+      else if (newPoint) setNewPoint(place)
     })
 
     return () => {
@@ -89,8 +95,8 @@ export function LiveMap() {
   useEffect(() => {
     if (map.current?.isStyleLoaded()) syncFences(map.current, geofences, drawingFence)
     const canvas = map.current?.getCanvas()
-    if (canvas) canvas.style.cursor = drawingFence !== null ? 'crosshair' : ''
-  }, [geofences, drawingFence])
+    if (canvas) canvas.style.cursor = drawingFence !== null || newPoint ? 'crosshair' : ''
+  }, [geofences, drawingFence, newPoint])
 
   // ── Switch base layer / overlays ─────────────────────────────────────────
   useEffect(() => {
@@ -166,6 +172,40 @@ export function LiveMap() {
         .addTo(map.current!)
     })
   }, [pois])
+
+  // ── Shared points, and the one being added ───────────────────────────────
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const pins = (shared ?? []).flatMap((item) => {
+      if (item.kind !== 'point' || item.lat == null || item.lon == null) return []
+      const popup = document.createElement('div')
+      const line = (text: string, className: string) => {
+        popup.appendChild(Object.assign(document.createElement('div'), { textContent: text, className }))
+      }
+      line(item.text, 'font-medium text-sm')
+      line(`From ${item.sender}${item.teams.length ? ` to ${item.teams.join(', ')}` : ''}`, 'text-xs text-gray-400')
+      const remove = document.createElement('button')
+      remove.textContent = 'Remove for everyone'
+      remove.className = 'mt-2 text-xs text-accent-red'
+      remove.addEventListener('click', () => removePoint(item.uid))
+      popup.appendChild(remove)
+      return new maplibregl.Marker({ element: createPinElement(item.text), anchor: 'top' })
+        .setLngLat([item.lon, item.lat])
+        .setOffset([0, -14])
+        .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
+        .addTo(m)
+    })
+    return () => pins.forEach((pin) => pin.remove())
+  }, [shared])
+
+  useEffect(() => {
+    if (!map.current || !newPoint || newPoint === 'choosing') return
+    const pin = new maplibregl.Marker({ color: '#f59e0b' })
+      .setLngLat([newPoint.lon, newPoint.lat])
+      .addTo(map.current)
+    return () => void pin.remove()
+  }, [newPoint])
 
   // ── Auto-fit bounds to connected clients ─────────────────────────────────
   useEffect(() => {
@@ -281,6 +321,19 @@ function createMarkerElement(callsign: string, color: string, selected: boolean,
     <div class="mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium text-white shadow"
          style="background:rgba(0,0,0,0.65)">
       ${escapeHtml(callsign)}
+    </div>
+  `
+  return el
+}
+
+/** A diamond, so that it isn't taken for a person */
+function createPinElement(name: string) {
+  const el = document.createElement('div')
+  el.className = 'flex flex-col items-center cursor-pointer'
+  el.innerHTML = `
+    <div class="w-5 h-5 my-1 rotate-45 border-2 border-white bg-accent-amber shadow-lg"></div>
+    <div class="px-1.5 py-0.5 rounded text-xs font-medium text-white" style="background:rgba(0,0,0,0.65)">
+      ${escapeHtml(name)}
     </div>
   `
   return el

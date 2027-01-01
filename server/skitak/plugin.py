@@ -12,6 +12,7 @@ The blueprint tree gives us:
   /api/skitak/...   sessions, teams, tracks (administrators)
   /api/skitak/clients/...  client roster (administrators)
   /api/skitak/teams/...  lasting teams (administrators)
+  /api/skitak/shared/...  team chat and shared points (administrators)
   /api/skitak/enroll/<token>...  token-gated enrollment (anonymous by design)
   /join/<token>     invite landing page (anonymous)
 """
@@ -169,6 +170,7 @@ def _build_blueprint() -> Blueprint:
     from .clients import bp as clients_bp
     from .enrollment import bp as enrollment_bp
     from .join import bp as join_bp
+    from .sharing import bp as sharing_bp
     from .teams import bp as teams_bp
 
     parent = Blueprint("skitak_plugin", __name__)
@@ -176,6 +178,7 @@ def _build_blueprint() -> Blueprint:
     parent.register_blueprint(clients_bp)
     parent.register_blueprint(enrollment_bp)
     parent.register_blueprint(join_bp)
+    parent.register_blueprint(sharing_bp)
     parent.register_blueprint(teams_bp)
 
     @parent.after_request

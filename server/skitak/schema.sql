@@ -188,3 +188,14 @@ CREATE TABLE IF NOT EXISTS skitak_pois (
     created_at      TIMESTAMPTZ DEFAULT NOW(),
     expires_at      TIMESTAMPTZ
 );
+
+-- Team chat and shared points, kept for a week so that phones can catch up
+-- after being out of signal. See sharing.py.
+CREATE TABLE IF NOT EXISTS skitak_shared (
+    uid             TEXT PRIMARY KEY,        -- the TAK event's
+    kind            TEXT NOT NULL,           -- chat | point
+    user_id         INTEGER NOT NULL,        -- the account that sent it
+    audience        TEXT[] NOT NULL,         -- OTS groups and phone queues
+    cot             TEXT NOT NULL,
+    sent_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

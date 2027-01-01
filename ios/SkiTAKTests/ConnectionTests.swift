@@ -33,7 +33,9 @@ final class ConnectionTests: XCTestCase {
 
     private func makeClient() -> CoTClient {
         let client = CoTClient(defaults: defaults, events: EventQueue(directory: directory))
-        client.incomingCoT.sink { [weak self] xml in self?.acknowledged.append(xml) }
+        client.incomingCoT
+            .filter { !$0.contains(CoTBuilder.syncType) }  // sent on every connection
+            .sink { [weak self] xml in self?.acknowledged.append(xml) }
             .store(in: &subscriptions)
         return client
     }
@@ -118,16 +120,24 @@ final class ConnectionTests: XCTestCase {
         wait { self.client.connectionState == .disconnected }
     }
 
-    func testShowsTheRestOfTheGroup() {
+    func testShowsTheRestOfTheGroup() throws {
         usePort(18092)
         let group = GroupStore()
-        let model = AppModel(cot: client, group: group, defaults: defaults)
+        let shared = ShareStore(directory: directory)
+        let model = AppModel(cot: client, group: group, shared: shared, defaults: defaults)
         client.sendPosition(fix())
         client.connect()
         wait { group.people.count == 2 }
         XCTAssertEqual(group.people["TEST-1"]?.callsign, "SwiftHare22")
         XCTAssertEqual(group.people["TEST-2"]?.teamColor, "Cyan")
         XCTAssertEqual(model.sos, .idle)
+
+        // The server sends what this phone missed as soon as it connects
+        wait { shared.teams.count == 2 && shared.messages.count == 1 && shared.points.count == 1 }
+        model.sendMessage("On my way", to: .team(shared.teams[0]))
+        XCTAssertEqual(shared.messages.last?.isConfirmed, false)
+        wait { shared.messages.last?.isConfirmed == true }
+        XCTAssertEqual(shared.messages.count, 2)
     }
 
     func testRefusesAServerWithAStrangersCertificate() { assertRefuses(port: 18091) }

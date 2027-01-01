@@ -1,59 +1,118 @@
-import { useStore } from '@/store'
-import { TEAM_COLORS } from '@/types'
+import { useEffect, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import clsx from 'clsx'
+import { sharedApi } from '@/api/shared'
+import { useShared, useSharedChange } from '@/hooks/useShared'
+import { useStore } from '@/store'
 
+const field = 'min-w-0 bg-surface border border-surface-border rounded-lg px-2 py-1.5 text-sm'
+
+/** Team chat, and naming a point that is about to be shared. */
 export function ChatPanel() {
-  const messages = useStore((s) => s.messages)
-  const clients = useStore((s) => s.clients)
-  const currentUserUid = useStore((s) => s.currentUser)
+  const { data, isError } = useShared()
+  const send = useSharedChange(sharedApi.send)
+  const newPoint = useStore((s) => s.newPoint)
+  const setNewPoint = useStore((s) => s.setNewPoint)
+  const [team, setTeam] = useState<string | null>(null)
+  const [text, setText] = useState('')
+  const end = useRef<HTMLDivElement>(null)
 
-  if (messages.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-48 text-gray-500 text-sm gap-2">
-        <span className="text-3xl">💬</span>
-        <span>No messages yet</span>
-      </div>
+  const teams = data?.teams ?? []
+  const messages = data?.items.filter((i) => i.kind === 'chat') ?? []
+  const chosen = teams.find((t) => t.id === team) ?? teams[0]
+  const place = newPoint === 'choosing' ? null : newPoint
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' })
+  }, [messages.length])
+  useEffect(() => () => setNewPoint(null), [])
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    const words = text.trim()
+    if (!words || !chosen || send.isPending) return
+    send.mutate(
+      { team: chosen.id, ...(place ? { name: words, ...place } : { text: words }) },
+      {
+        onSuccess: () => {
+          setText('')
+          setNewPoint(null)
+        },
+      },
     )
   }
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2">
-        {messages.map((msg) => {
-          const isOwn = msg.fromUid === currentUserUid
-          const sender = clients[msg.fromUid]
-          const teamColor = sender ? TEAM_COLORS[sender.teamColor] : '#6b7280'
-
-          return (
-            <div key={msg.id} className={clsx('flex flex-col', isOwn && 'items-end')}>
-              <div className="flex items-baseline gap-1.5 mb-0.5">
-                <span className="text-xs font-medium" style={{ color: teamColor }}>
-                  {msg.fromCallsign}
-                </span>
-                <span className="text-xs text-gray-600">
-                  {format(msg.sentAt, 'HH:mm')}
-                </span>
-                {msg.location && (
-                  <span className="text-xs text-gray-600" title="Geo-referenced message">
-                    📍
-                  </span>
-                )}
-              </div>
-              <div
-                className={clsx(
-                  'max-w-[85%] px-3 py-2 rounded-lg text-sm',
-                  isOwn
-                    ? 'bg-accent text-white rounded-tr-sm'
-                    : 'bg-surface-raised text-gray-100 rounded-tl-sm',
-                )}
-              >
-                {msg.body}
-              </div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2 space-y-2">
+        {messages.length === 0 && (
+          <p className="py-6 text-center text-gray-500 text-sm">
+            {isError ? "Couldn't load messages" : 'No messages in the last 7 days'}
+          </p>
+        )}
+        {messages.map((m) => (
+          <div key={m.uid} className={clsx('flex flex-col', m.own && 'items-end')}>
+            <div className="text-xs text-gray-400 mb-0.5">
+              <span className="font-medium text-gray-200">{m.own ? 'You' : m.sender}</span>
+              {m.teams.length > 0 && ` to ${m.teams.join(', ')}`} · {format(new Date(m.sent_at), 'EEE HH:mm')}
             </div>
-          )
-        })}
+            <div
+              className={clsx(
+                'max-w-[85%] px-3 py-2 rounded-lg text-sm whitespace-pre-wrap break-words',
+                m.own ? 'bg-accent text-white rounded-tr-sm' : 'bg-surface-raised text-gray-100 rounded-tl-sm',
+              )}
+            >
+              {m.text}
+            </div>
+          </div>
+        ))}
+        <div ref={end} />
       </div>
+
+      <form onSubmit={submit} className="flex-shrink-0 border-t border-surface-border p-2 space-y-2">
+        <div className="flex gap-2">
+          <select
+            aria-label="Send to"
+            className={clsx(field, 'flex-1')}
+            value={chosen?.id ?? ''}
+            onChange={(e) => setTeam(e.target.value)}
+          >
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>To: {t.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setNewPoint(newPoint ? null : 'choosing')}
+            className="px-2 rounded-lg text-xs font-medium border border-surface-border text-gray-200"
+          >
+            {newPoint ? 'Cancel point' : '📍 Add point'}
+          </button>
+        </div>
+        {newPoint === 'choosing' ? (
+          <p className="text-sm text-accent-amber">Click the map where the point should go.</p>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              key={place ? 'point' : 'message'}
+              autoFocus={!!place}
+              aria-label={place ? 'Name of the point' : 'Message'}
+              placeholder={place ? 'Name the point, such as Lunch' : 'Message'}
+              maxLength={place ? 64 : 250}
+              className={clsx(field, 'flex-1')}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <button
+              disabled={!text.trim() || !chosen || send.isPending}
+              className="px-3 rounded-lg text-sm font-medium bg-accent text-white disabled:opacity-40"
+            >
+              {place ? 'Share' : 'Send'}
+            </button>
+          </div>
+        )}
+        {send.isError && <p className="text-xs text-accent-red">That didn't send. Please try again.</p>}
+      </form>
     </div>
   )
 }
