@@ -40,6 +40,7 @@ final class WalkthroughTests: XCTestCase {
 
         chatAndShareAPoint()
         chooseLayers()
+        showIn3D(as: "tignes")
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
         readConditions()
@@ -52,14 +53,19 @@ final class WalkthroughTests: XCTestCase {
         waitForLabel(of: status, toContain: "Live", timeout: 30)
 
         app.buttons["SOS"].firstMatch.tap()
-        let send = app.buttons["Send SOS"].firstMatch
+        let send = app.buttons["Send SOS to my group"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 20))
-        picture("confirm-sos")
+        XCTAssertTrue(app.staticTexts["my-position"].waitForExistence(timeout: 20))
+        picture("get-help")
         send.tap()
         let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SOS sent at'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 60))
+        picture("get-help-sos-sent")
+        pause(6)  // until the notification stops covering Close
+        app.buttons["Close"].firstMatch.tap()
+        pause(1)
         picture("sos-sent")
-        app.buttons["Cancel SOS"].tap()
+        app.buttons["Cancel SOS"].firstMatch.tap()
 
         let theirs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'SOS from BoldFox7'")).firstMatch
         XCTAssertTrue(theirs.waitForExistence(timeout: 30))
@@ -97,7 +103,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 20))
         picture("chat")
         XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
-        app.buttons["Done"].firstMatch.tap()
+        // The map's own SOS button is still there, underneath
+        XCTAssertTrue(app.buttons.matching(identifier: "SOS").allElementsBoundByIndex.contains(where: \.isHittable))
+        app.buttons["Map"].firstMatch.tap()
 
         let place = app.otherElements["map"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
@@ -126,14 +134,37 @@ final class WalkthroughTests: XCTestCase {
     private func chooseLayers() {
         app.buttons["Map layers"].tap()
         let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
-        XCTAssertTrue(slopes.waitForExistence(timeout: 20))
+        let french = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch
+        XCTAssertTrue(french.waitForExistence(timeout: 20))
         picture("layers")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch.tap()
+        french.tap()
+        for _ in 0..<4 where !(slopes.exists && slopes.isHittable) { app.swipeUp() }
         slopes.switches.firstMatch.exists ? slopes.switches.firstMatch.tap() : slopes.tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["over 45°"].waitForExistence(timeout: 20))
         pause(8)
         picture("french-map-with-slopes")
+    }
+
+    private func showIn3D(as name: String) {
+        app.buttons["Show in 3D"].tap()
+        let map = app.webViews["map-3d"]
+        XCTAssertTrue(map.waitForExistence(timeout: 20))
+        // It goes back to the flat map by itself if 3D can't start
+        XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40), "3D didn't start: \(app.debugDescription)")
+        pause(12)
+        picture(name + "-3d")
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)).press(
+            forDuration: 0.1, thenDragTo: map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        )
+        pause(6)
+        picture(name + "-3d-moved")
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Show flat map"].tap()
+        XCTAssertTrue(app.otherElements["map"].firstMatch.waitForExistence(timeout: 20))
     }
 
     private func visitItaly() {
@@ -144,6 +175,7 @@ final class WalkthroughTests: XCTestCase {
         italy.tap()
         pause(8)
         picture("milky-way")
+        showIn3D(as: "milky-way")
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)

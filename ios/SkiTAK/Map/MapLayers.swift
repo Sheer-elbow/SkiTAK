@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// The map's layers: the same sources as the web dashboard's
@@ -27,6 +28,15 @@ enum MapLayers {
         attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors, SRTM, "
             + "<a href=\"https://opentopomap.org\">OpenTopoMap</a> (CC-BY-SA)"
     )
+    // Their terms (operations.osmfoundation.org/policies/tiles): this exact
+    // address, the credit always in view, and no bulk or offline downloads
+    static let osm = MapLayer(
+        id: "osm", name: "OpenStreetMap",
+        detail: "Roads, paths and places, worldwide",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        maxZoom: 19,
+        attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"
+    )
     static let ign = MapLayer(
         id: "ign", name: "IGN",
         detail: "The French national map, with contours. Blank abroad",
@@ -39,7 +49,13 @@ enum MapLayers {
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
         maxZoom: 19, attribution: "© Esri, Maxar, Earthstar Geographics"
     )
-    static let bases = [topo, ign, satellite]
+    static let bases = [topo, osm, ign, satellite]
+
+    /// The base map for the place the map is looking at, until someone picks
+    /// one: OpenStreetMap in a rough box around the UK and Ireland
+    static func defaultBase(at place: CLLocationCoordinate2D) -> MapLayer {
+        (49.8..<61).contains(place.latitude) && (-11..<1.8).contains(place.longitude) ? osm : topo
+    }
 
     // MARK: - Overlays: drawn over any base map, bottom to top
 
@@ -79,6 +95,17 @@ enum MapLayers {
     /// One style holding every layer. Switching layers only changes which are
     /// visible; tiles for hidden layers are not fetched.
     static func styleJSON(base: String, overlays visible: Set<String>) -> String {
+        let style = Self.style(base: base, overlays: visible) { file in
+            Bundle.main.path(forResource: file, ofType: "mbtiles").map { "mbtiles://\($0)" }
+        }
+        let data = try? JSONSerialization.data(withJSONObject: style)
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    /// `bundledTiles` says where the map finds the tiles of a file in the app
+    static func style(
+        base: String, overlays visible: Set<String>, bundledTiles: (String) -> String?
+    ) -> [String: Any] {
         var sources: [String: Any] = [:]
         var layers: [[String: Any]] = []
         for layer in bases + overlays {
@@ -90,8 +117,8 @@ enum MapLayers {
                 "attribution": layer.attribution,
             ]
             if let file = layer.bundledFile {
-                guard let path = Bundle.main.path(forResource: file, ofType: "mbtiles") else { continue }
-                source["url"] = "mbtiles://\(path)"
+                guard let tiles = bundledTiles(file) else { continue }
+                source[tiles.hasPrefix("mbtiles:") ? "url" : "tiles"] = tiles.hasPrefix("mbtiles:") ? tiles : [tiles]
             } else {
                 source["tiles"] = layer.tiles
             }
@@ -104,9 +131,7 @@ enum MapLayers {
                 "paint": ["raster-opacity": layer.opacity],
             ])
         }
-        let style: [String: Any] = ["version": 8, "sources": sources, "layers": layers]
-        let data = try? JSONSerialization.data(withJSONObject: style)
-        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return ["version": 8, "sources": sources, "layers": layers]
     }
 
     // Free, keyless layers from IGN, France's mapping agency

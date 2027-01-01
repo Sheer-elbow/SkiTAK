@@ -96,3 +96,29 @@ final class CoTBuilderTests: XCTestCase {
         XCTAssertEqual(cancel["event"]?["uid"], sos["event"]?["uid"])
     }
 }
+
+final class GetHelpTests: XCTestCase {
+
+    private func place(_ latitude: Double, _ longitude: Double, heightAccuracy: Double = 8) -> CLLocation {
+        CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+            altitude: 939.6, horizontalAccuracy: 6, verticalAccuracy: heightAccuracy, timestamp: Date()
+        )
+    }
+
+    func testPositionToReadOut() {
+        XCTAssertEqual(place(45.4683, 6.9056).spokenPosition, "45.46830 north\n6.90560 east")
+        XCTAssertEqual(place(-45.03, -3.5).spokenPosition, "45.03000 south\n3.50000 west")
+    }
+
+    func testHeightIsLeftOutWhenUnknown() {
+        XCTAssertEqual(place(45, 6).heightText, "940 m")
+        XCTAssertNil(place(45, 6, heightAccuracy: -1).heightText)
+    }
+
+    func testSharedTextHasThePositionAndALink() {
+        let text = place(45.4683, 6.9056).shareText
+        XCTAssertTrue(text.hasPrefix("I was at 45.46830,6.90560 at "))
+        XCTAssertTrue(text.hasSuffix("query=45.46830,6.90560"))
+    }
+}
