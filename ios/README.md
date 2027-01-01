@@ -10,7 +10,8 @@ What it does today:
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
-  TAK Aware and the website. The last 7 days stay on the phone, to read without signal
+  TAK Aware and the website. Points have the same
+  icons in each. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
   its dates. For Tignes and Val d'Isère it links to Météo-France for now
@@ -19,6 +20,7 @@ What it does today:
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
+- **Clear someone's SOS** for everyone once they are OK: for instructors of their teams and admins (needs the matching server)
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
 Maps, heights and other people's positions need a signal for now. The last
@@ -61,6 +63,21 @@ pasting the link works with older servers too.
 
 With a free Apple ID, Xcode has to reinstall the app every 7 days. To update it,
 run `git pull` and `xcodegen generate` in `SkiTAK/ios`, then choose your Team again.
+
+## Send it to TestFlight
+
+Needs a paid Apple developer account, and Xcode 26 or later. Apple doesn't review
+builds for internal testers (people added to your App Store Connect account).
+
+1. In Xcode, choose your paid Team, and **Any iOS Device** at the top of the window.
+2. Choose **Product > Archive**, then **Distribute App > TestFlight Internal Only**.
+   The first time, Xcode offers to create the app in App Store Connect. Each
+   upload needs a higher build number (`CURRENT_PROJECT_VERSION` in `project.yml`).
+3. In [App Store Connect](https://appstoreconnect.apple.com/apps), open the app's
+   **TestFlight** tab, make an internal group and add the build and the people.
+
+`PrivacyInfo.xcprivacy` tells Apple what the app sends and why. Keep it in step
+with what `CoTBuilder` puts in its events.
 
 ## How it fits together
 

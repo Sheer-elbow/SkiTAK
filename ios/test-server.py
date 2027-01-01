@@ -13,7 +13,7 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18093  another member's certificate, posing as the server
     18092  normal, with two other people in the group, who have sent a message
            and shared a point. One of them sends an SOS once the phone has
-           cancelled its own
+           cancelled its own, until the phone clears it
     18443  the invite page's enrolment reply, over HTTPS, for any token
 
 Each event received is acknowledged with one naming who sent what.
@@ -33,6 +33,7 @@ from xml.sax.saxutils import quoteattr
 
 PASSWORD = "atakatak"
 CALLSIGN = "KeenLynx3"
+ICON = Path(__file__).resolve().parents[1] / "server/skitak/icons/a-h.png"
 
 
 def openssl(*args):
@@ -105,12 +106,15 @@ def group_event(uid, name, kind, lat, lon, detail, endpoint=' endpoint="*:-1:stc
     ).encode()
 
 
-def catch_up():
+def catch_up(sos_open):
     """What server/skitak/sharing.py answers to t-x-skitak."""
     dest = '<marti><dest group="skitak-1"/></marti>'
+    sos = '<sos uid="TEST-2" clear="1"/>' if sos_open else ""
     yield group_event("skitak-teams", "", "t-x-skitak", 0, 0, (
         '<team id="skitak-1" name="Family" color="Orange"/>'
-        '<team id="skitak-2" name="Fast group" color="Cyan"/><item uid="TEST-LUNCH"/>'), "")
+        '<team id="skitak-2" name="Fast group" color="Cyan"/><item uid="TEST-LUNCH"/>'
+        '<choice path="1/Google/dining.png" name="Food"/>'
+        f"<__sos>{sos}</__sos>"), "")
     yield group_event("GeoChat.TEST-1.All Chat Rooms.1", "", "b-t-f", 0, 0, (
         '<__chat id="All Chat Rooms" chatroom="All Chat Rooms" senderCallsign="SwiftHare22">'
         '<chatgrp uid0="TEST-1" uid1="All Chat Rooms" id="All Chat Rooms"/></__chat>'
@@ -125,7 +129,7 @@ class GroupHandler(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.do_handshake()
         self.request.settimeout(1)
-        received, step, sos_until = b"", 0, 0
+        received, step, sos_open = b"", 0, False
         while True:
             try:
                 data = self.request.recv(65536)
@@ -138,20 +142,24 @@ class GroupHandler(socketserver.BaseRequestHandler):
                 end += len(b"</event>")
                 event, received = received[:end], received[end:]
                 print(event.decode(), flush=True)
-                if b'type="t-x-skitak"' in event:
-                    self.request.sendall(b"".join(catch_up()))
+                if b"<icon " in event:  # the picture of one marker is enough here
+                    png = base64.b64encode(ICON.read_bytes()).decode()
+                    self.request.sendall(group_event("skitak-pictures", "", "t-x-skitak", 0, 0, (
+                        f'<icon path="1/Google/dining.png" png="{png}"/>'), ""))
+                elif b'type="t-x-skitak"' in event:
+                    self.request.sendall(b"".join(catch_up(sos_open)))
                 if b"<__skitak/>" in event:  # the sender's own copy, to confirm it
                     self.request.sendall(event[event.index(b"<event"):])
                 if b'type="b-a-o-can"' in event:
-                    sos_until = time.time() + 25
+                    sos_open = True
                     self.request.sendall(group_event(
                         "TEST-2-9-1-1", "BoldFox7", "b-a-o-tbl", 45.4592, 6.9010,
                         '<emergency type="911">BoldFox7</emergency>'))
-            if sos_until and time.time() > sos_until:
-                sos_until = 0
-                self.request.sendall(group_event(
-                    "TEST-2-9-1-1", "BoldFox7", "b-a-o-can", 45.4592, 6.9010,
-                    '<emergency cancel="true">BoldFox7</emergency>'))
+                if b'type="t-x-skitak-clear-sos"' in event:  # server/skitak/sos.py
+                    sos_open = False
+                    self.request.sendall(group_event(
+                        "TEST-2-9-1-1", "BoldFox7", "b-a-o-can", 45.4592, 6.9010,
+                        '<emergency cancel="true">BoldFox7</emergency>'))
             step += 1
             for uid, name, colour, lat, lon in (
                 ("TEST-1", "SwiftHare22", "Orange", 45.4530 + step * 0.00005, 6.9075),

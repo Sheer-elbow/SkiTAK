@@ -82,11 +82,13 @@ enum CoTBuilder {
 
     static let syncType = "t-x-skitak"
 
-    /// Asks the server for this phone's teams, and any chat and points it missed
-    static func catchUpEvent() -> String {
+    /// Asks the server for this phone's teams, and any chat and points it missed.
+    /// Or only for some points' pictures.
+    static func catchUpEvent(pictures: [String] = []) -> String {
         event(
             uid: "\(deviceUID)-catch-up", type: syncType, how: "h-g-i-g-o",
-            time: Date(), staleAfter: 60, point: noPoint, detail: ""
+            time: Date(), staleAfter: 60, point: noPoint,
+            detail: pictures.map { "<icon path=\"\(escape($0))\"/>" }.joined()
         )
     }
 
@@ -112,19 +114,22 @@ enum CoTBuilder {
         )
     }
 
-    /// A yellow spot marker
+    /// With a picture, or a yellow spot marker
     static func pointEvent(
-        name: String, at coordinate: CLLocationCoordinate2D, to team: ShareStore.Team, callsign: String
+        name: String, at coordinate: CLLocationCoordinate2D, icon: String? = nil,
+        to team: ShareStore.Team, callsign: String
     ) -> String {
-        event(
-            uid: UUID().uuidString, type: "b-m-p-s-m", how: "h-g-i-g-o",
+        let argb = icon == nil ? -256 : -1
+        return event(
+            uid: UUID().uuidString, type: icon == nil ? "b-m-p-s-m" : "a-u-G", how: "h-g-i-g-o",
             time: Date(), staleAfter: shareFor,
             point: "<point lat=\"\(format(coordinate.latitude, 7))\" lon=\"\(format(coordinate.longitude, 7))\""
                 + " hae=\"\(unknown)\" ce=\"\(unknown)\" le=\"\(unknown)\"/>",
             detail: "<contact callsign=\"\(escape(name))\"/>"
                 + "<link uid=\"\(deviceUID)\" type=\"a-f-G-U-C\" parent_callsign=\"\(escape(callsign))\""
                 + " relation=\"p-p\"/>"
-                + "<color argb=\"-256\"/><usericon iconsetpath=\"COT_MAPPING_SPOTMAP/b-m-p-s-m/-256\"/>"
+                + "<color argb=\"\(argb)\"/>"
+                + "<usericon iconsetpath=\"\(escape(icon ?? "COT_MAPPING_SPOTMAP/b-m-p-s-m/-256"))\"/>"
                 + "<archive/>" + destination(.team(team))
         )
     }
@@ -134,6 +139,15 @@ enum CoTBuilder {
             uid: UUID().uuidString, type: "t-x-d-d", how: "h-g-i-g-o",
             time: Date(), staleAfter: 10 * 60, point: noPoint,
             detail: "<link uid=\"\(escape(id))\" type=\"b-m-p-s-m\" relation=\"p-p\"/><__forcedelete/>"
+        )
+    }
+
+    /// Asks the server to end someone's SOS for everyone (server/skitak/sos.py)
+    static func clearSOSEvent(id: String) -> String {
+        event(
+            uid: UUID().uuidString, type: "t-x-skitak-clear-sos", how: "h-g-i-g-o",
+            time: Date(), staleAfter: 10 * 60, point: noPoint,
+            detail: "<link uid=\"\(escape(id))\" type=\"b-a-o-can\" relation=\"p-p\"/>"
         )
     }
 

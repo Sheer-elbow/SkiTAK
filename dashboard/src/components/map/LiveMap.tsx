@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
 import { escapeHtml } from '@/lib/html'
-import { sharedApi } from '@/api/shared'
+import { sharedApi, type SharedItem } from '@/api/shared'
 import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
@@ -34,7 +34,6 @@ export function LiveMap() {
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
-  const pois = useStore((s) => s.pois)
   const selectedUid = useStore((s) => s.selectedUid)
   const selectClient = useStore((s) => s.selectClient)
   const plannedRoute = useStore((s) => s.plannedRoute)
@@ -44,7 +43,7 @@ export function LiveMap() {
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
   const newPoint = useStore((s) => s.newPoint)
-  const shared = useShared().data?.items
+  const { items: shared, sos } = useShared().data ?? {}
   const { mutate: removePoint } = useSharedChange(sharedApi.removePoint)
   const drawingFence = useStore((s) => s.drawingFence)
   const drawingRef = useRef(drawingFence)
@@ -158,23 +157,24 @@ export function LiveMap() {
     })
   }, [clients, selectedUid])
 
-  // ── POI markers ──────────────────────────────────────────────────────────
+  // ── SOS markers ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!map.current) return
-    pois.forEach((poi) => {
+    const m = map.current
+    if (!m) return
+    const markers = (sos ?? []).flatMap(({ name, lat, lon }) => {
+      if (lat == null || lon == null) return []
       const el = document.createElement('div')
       el.className = 'flex items-center justify-center w-8 h-8 rounded-full text-lg shadow-lg cursor-pointer'
-      el.style.backgroundColor = poi.type === 'emergency' ? '#ef4444' : '#f59e0b'
-      el.textContent = poi.type === 'emergency' ? '🆘' : '📍'
-      el.title = poi.name
-      new maplibregl.Marker({ element: el })
-        .setLngLat([poi.location.lon, poi.location.lat])
-        .setPopup(new maplibregl.Popup().setHTML(
-          `<strong>${escapeHtml(poi.name)}</strong>${poi.description ? `<p>${escapeHtml(poi.description)}</p>` : ''}`,
-        ))
-        .addTo(map.current!)
+      el.style.backgroundColor = '#ef4444'
+      el.textContent = '🆘'
+      el.title = `SOS from ${name}`
+      return new maplibregl.Marker({ element: el })
+        .setLngLat([lon, lat])
+        .setPopup(new maplibregl.Popup().setText(`SOS from ${name}`))
+        .addTo(m)
     })
-  }, [pois])
+    return () => markers.forEach((marker) => marker.remove())
+  }, [sos])
 
   // ── Shared points, and the one being added ───────────────────────────────
   useEffect(() => {
@@ -193,7 +193,7 @@ export function LiveMap() {
       remove.className = 'mt-2 text-xs text-accent-red'
       remove.addEventListener('click', () => removePoint(item.uid))
       popup.appendChild(remove)
-      return new maplibregl.Marker({ element: createPinElement(item.text), anchor: 'top' })
+      return new maplibregl.Marker({ element: createPinElement(item), anchor: 'top' })
         .setLngLat([item.lon, item.lat])
         .setOffset([0, -14])
         .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
@@ -330,13 +330,18 @@ function createMarkerElement(callsign: string, color: string, selected: boolean,
 }
 
 /** A diamond, so that it isn't taken for a person */
-function createPinElement(name: string) {
+function createPinElement({ text, icon, color = '' }: SharedItem) {
   const el = document.createElement('div')
   el.className = 'flex flex-col items-center cursor-pointer'
+  const spot = `border:3px solid ${color};background:radial-gradient(${color} 45%, white 50%)`
   el.innerHTML = `
-    <div class="w-5 h-5 my-1 rotate-45 border-2 border-white bg-accent-amber shadow-lg"></div>
+    ${
+      icon
+        ? `<img src="${escapeHtml(sharedApi.iconUrl(icon))}" alt="" class="w-7 h-7 drop-shadow">`
+        : `<div class="w-5 h-5 my-1 rounded-full shadow-lg" style="${escapeHtml(spot)}"></div>`
+    }
     <div class="px-1.5 py-0.5 rounded text-xs font-medium text-white" style="background:rgba(0,0,0,0.65)">
-      ${escapeHtml(name)}
+      ${escapeHtml(text)}
     </div>
   `
   return el

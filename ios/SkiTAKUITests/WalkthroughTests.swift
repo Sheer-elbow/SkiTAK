@@ -66,6 +66,16 @@ final class WalkthroughTests: XCTestCase {
         theirs.tap()
         pause(3)
         picture("sos-from-someone-else")
+        let confirm = app.buttons["Confirmed OK"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        let clear = app.buttons["Clear SOS"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 20))
+        picture("confirm-someone-is-ok")
+        clear.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: theirs)
+        wait(for: [gone], timeout: 30)
+        picture("sos-cleared")
         app.buttons["Close"].firstMatch.tap()
 
         status.tap()
@@ -95,11 +105,16 @@ final class WalkthroughTests: XCTestCase {
         let share = app.buttons["Share this point"]
         XCTAssertTrue(share.waitForExistence(timeout: 20))
         share.tap()
-        let question = app.alerts["Share this point"]
-        XCTAssertTrue(question.waitForExistence(timeout: 20))
-        question.textFields.firstMatch.typeText("Meet here")
+        let food = app.buttons["Food"]
+        XCTAssertTrue(food.waitForExistence(timeout: 20))
+        food.tap()
+        let name = app.textFields["Name, such as Lunch"]
+        name.tap()
+        name.typeText("Meet here")
         picture("share-a-point")
-        question.buttons["Share with Family"].tap()
+        let family = app.buttons["Share with Family"]
+        if !family.isHittable { app.swipeUp() }
+        family.tap()
         pause(3)
         place.tap()  // now on the new point
         let remove = app.buttons["Remove for everyone"]
@@ -185,7 +200,7 @@ final class WalkthroughTests: XCTestCase {
             let alert = springboard.alerts.firstMatch
             guard alert.waitForExistence(timeout: 5) else { continue }
             picture("permission")
-            let answers = ["Allow While Using App", "Change to Always Allow", "Allow"]
+            let answers = ["Allow While Using App", "Allow"]
             guard let answer = answers.map({ alert.buttons[$0] }).first(where: \.exists) else { return }
             answer.tap()
             answered += 1

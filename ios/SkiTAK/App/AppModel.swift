@@ -65,10 +65,21 @@ final class AppModel: ObservableObject {
                 shared?.receive(xml)
             }
             .store(in: &subscriptions)
-        group.onSOS = { sos in
+        group.onSOS = { [weak cot] sos in
+            cot?.catchUp()  // the answer says whether this phone may clear it
             NotificationManager.show(
                 title: "SOS from \(sos.callsign)",
                 body: "Open SkiTAK to see where they are."
+            )
+        }
+
+        group.onOwnSOSCleared = { [weak self] time in
+            // Not if it was an earlier one that was cleared
+            guard let self, case .sent(let sent) = self.sos, time > sent else { return }
+            self.sos = .idle
+            NotificationManager.show(
+                title: "Your SOS was cleared",
+                body: "Your group was told that you are OK. If you still need help, send another."
             )
         }
 
@@ -80,6 +91,8 @@ final class AppModel: ObservableObject {
                 id: "shared"  // only the latest, so catching up isn't a flood
             )
         }
+
+        shared.onMissingPictures = { [weak cot] in cot?.catchUp(pictures: $0) }
 
         // Joining a server empties the queue. An SOS that hadn't gone still
         // has to, so send it to the new group with the next fix.
@@ -153,13 +166,13 @@ final class AppModel: ObservableObject {
         share(CoTBuilder.messageEvent(text, to: recipient, callsign: callsign), to: recipient)
     }
 
-    func sharePoint(_ name: String, latitude: Double, longitude: Double, with team: ShareStore.Team) {
+    func sharePoint(_ name: String, latitude: Double, longitude: Double, icon: String?, with team: ShareStore.Team) {
         guard let callsign = cot.configuration?.callsign else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ShareStore.maxNameLength)
         share(CoTBuilder.pointEvent(
             name: name.isEmpty ? "Point" : String(name),
             at: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-            to: team, callsign: callsign
+            icon: icon, to: team, callsign: callsign
         ), to: .team(team))
     }
 
@@ -202,5 +215,10 @@ final class AppModel: ObservableObject {
         } else {
             stopIfPaused()
         }
+    }
+
+    /// Someone else's, once they are known to be OK. It goes when the server agrees.
+    func clearSOS(_ id: String) {
+        cot.share(CoTBuilder.clearSOSEvent(id: id))
     }
 }

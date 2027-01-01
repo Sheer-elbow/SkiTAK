@@ -94,6 +94,48 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(store.points.map(\.text), ["Meet"])
     }
 
+    func testAsksOnceForThePicturesItNeeds() {
+        var asked: [[String]] = []
+        store.onMissingPictures = { asked.append($0.sorted()) }
+        store.receive(catchUp("<choice path=\"1/Google/flag.png\" name=\"Meeting point\"/>"))
+        let detail = "<usericon iconsetpath=\"2/Any/hut.png\"/><color argb=\"-65536\"/>"
+        store.receive(event("HUT", "a-u-G", detail))
+        store.receive(event("FOE", "a-h-G", ""))
+        store.receive(event("FOE-2", "a-h-A", ""))
+        store.receive(point("SPOT", "Spot"))
+        XCTAssertEqual(asked, [["1/Google/flag.png"], ["2/Any/hut.png"], ["COT_MAPPING_2525B/a-h"]])
+        XCTAssertEqual(store.item("HUT")?.argb, -65536)
+        XCTAssertNil(store.item("SPOT")?.icon)
+
+        store.receive(catchUp("<icon path=\"2/Any/hut.png\" png=\"aGk=\"/>"))
+        XCTAssertEqual(store.picture("2/Any/hut.png"), Data("hi".utf8))
+        XCTAssertEqual(store.points.count, 4)  // pictures alone don't replace the rest
+        XCTAssertEqual(ShareStore(directory: directory).iconChoices.map(\.name), ["Meeting point"])
+    }
+
+    func testAsksForManyPicturesInTurns() {
+        var asked: [Int] = []
+        store.onMissingPictures = { asked.append($0.count) }
+        store.receive(catchUp((1...60).map { "<choice path=\"1/G/\($0).png\" name=\"\($0)\"/>" }.joined()))
+        store.receive(catchUp("<icon path=\"1/G/x.png\" png=\"aGk=\"/>"))
+        XCTAssertEqual(asked, [50, 10])
+    }
+
+    func testReadsWhatAnOlderVersionSaved() throws {
+        let saved = #"{"teams": [{"id": "skitak-1", "name": "Family"}], "items": []}"#
+        try Data(saved.utf8).write(to: directory.appendingPathComponent("shared.json"))
+        XCTAssertEqual(ShareStore(directory: directory).teams, [family])
+    }
+
+    func testAPointIsSentWithItsPicture() {
+        let place = CLLocationCoordinate2D(latitude: 45.4, longitude: 6.9)
+        store.addOwn(CoTBuilder.pointEvent(
+            name: "Lunch", at: place, icon: "1/Google/dining.png", to: family, callsign: "Gaz"
+        ), to: .team(family))
+        XCTAssertEqual(store.points.first?.icon, "1/Google/dining.png")
+        XCTAssertEqual(store.points.first?.text, "Lunch")
+    }
+
     func testPeopleAreNotPoints() {
         store.receive(event("ANN", "a-f-G-U-C", "<contact callsign=\"Ann\" endpoint=\"*:-1:stcp\"/>"))
         store.receive(event("ANN", "a-f-G-U-C", "<contact callsign=\"Ann\"/><__group name=\"Cyan\"/>"))

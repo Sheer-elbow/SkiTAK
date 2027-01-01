@@ -86,6 +86,9 @@ struct SelectionCard: View {
             } else {
                 Text("No longer in the group").foregroundStyle(.secondary)
             }
+            if let alert = group.alerts[id], group.clearable.contains(id) {
+                ClearSOSButton(sos: alert)
+            }
         }
         .font(.subheadline)
         .padding(.top, 12)
@@ -114,6 +117,32 @@ struct SelectionCard: View {
         guard let own = locationManager.location else { return nil }
         let metres = own.distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude))
         return "\(Distance.text(metres)) from you"
+    }
+}
+
+/// For the people who may say that someone is OK: instructors and admins
+private struct ClearSOSButton: View {
+    @EnvironmentObject var model: AppModel
+    let sos: GroupStore.SOS
+
+    @State private var isConfirming = false
+    @State private var isAsked = false
+
+    var body: some View {
+        Button(isAsked ? "Clearing the SOS…" : "Confirmed OK") { isConfirming = true }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .disabled(isAsked)
+            .confirmationDialog(
+                "Is \(sos.callsign) OK?", isPresented: $isConfirming, titleVisibility: .visible
+            ) {
+                Button("Clear SOS", role: .destructive) {
+                    isAsked = true
+                    model.clearSOS(sos.id)
+                }
+            } message: {
+                Text("This clears the SOS for everyone and tells the group that you confirmed it.")
+            }
     }
 }
 

@@ -147,9 +147,10 @@ final class CoTClient: ObservableObject {
     }
 
     /// Ask for the teams and anything missed. Also happens on connecting.
-    func catchUp() {
+    /// Or only for some points' pictures.
+    func catchUp(pictures: [String] = []) {
         queue.async {
-            if self.isReady, self.isIdentified { self.transmit(CoTBuilder.catchUpEvent()) }
+            if self.isReady, self.isIdentified { self.transmit(CoTBuilder.catchUpEvent(pictures: pictures)) }
         }
     }
 
