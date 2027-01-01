@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - "!ios/README.md"
       - ".github/workflows/ios-walkthrough.yml"
 
 permissions:
