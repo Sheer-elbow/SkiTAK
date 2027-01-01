@@ -9,8 +9,10 @@ OTS discovers this class via the `opentakserver.plugin` entry point group
   3. registers self.blueprint on the Flask app
 
 The blueprint tree gives us:
-  /api/skitak/...   sessions, teams, tracks (authenticated)
-  /api/skitak/clients/...  client roster (authenticated)
+  /api/skitak/...   sessions, teams, tracks (administrators)
+  /api/skitak/clients/...  client roster (administrators)
+  /api/skitak/teams/...  lasting teams (administrators)
+  /api/skitak/shared/...  team chat and shared points (administrators)
   /api/skitak/enroll/<token>...  token-gated enrollment (anonymous by design)
   /join/<token>     invite landing page (anonymous)
 """
@@ -21,7 +23,7 @@ import traceback
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 
-from flask import Blueprint, Flask
+from flask import Blueprint, Flask, current_app, request
 from opentakserver.extensions import db, logger
 from opentakserver.plugins.Plugin import Plugin
 from sqlalchemy import text
@@ -36,6 +38,7 @@ class SkiTAKPlugin(Plugin):
         self.blueprint = _build_blueprint()
         self._enabled = False
         self._ingest_worker = None
+        self._visibility_worker = None
 
     # ── Plugin contract ───────────────────────────────────────────────────
 
@@ -78,6 +81,11 @@ class SkiTAKPlugin(Plugin):
                 # Never block startup on this; the default-password warning below still fires
                 logger.error(f"SkiTAK: failed to set administrator password: {e}")
 
+        from .visibility import VisibilityWorker
+
+        self._visibility_worker = VisibilityWorker(app)
+        self._visibility_worker.start()
+
         try:
             from .ingest import TrackIngestWorker
 
@@ -93,6 +101,8 @@ class SkiTAKPlugin(Plugin):
         self._enabled = False
         if self._ingest_worker is not None:
             self._ingest_worker.stop()
+        if self._visibility_worker is not None:
+            self._visibility_worker.stop()
 
     def get_info(self) -> dict | None:
         return {
@@ -160,10 +170,26 @@ def _build_blueprint() -> Blueprint:
     from .clients import bp as clients_bp
     from .enrollment import bp as enrollment_bp
     from .join import bp as join_bp
+    from .sharing import bp as sharing_bp
+    from .teams import bp as teams_bp
 
     parent = Blueprint("skitak_plugin", __name__)
     parent.register_blueprint(api_bp)
     parent.register_blueprint(clients_bp)
     parent.register_blueprint(enrollment_bp)
     parent.register_blueprint(join_bp)
+    parent.register_blueprint(sharing_bp)
+    parent.register_blueprint(teams_bp)
+
+    @parent.after_request
+    def apply_team_changes(response):
+        # Before the reply, so a phone that has just enrolled connects with the
+        # right groups. Redeeming an invite is a GET.
+        from .visibility import try_sync_visibility
+
+        redeemed = (request.endpoint or "").startswith("skitak_plugin.skitak_enrollment.")
+        if response.status_code < 400 and (redeemed or request.method not in ("GET", "HEAD")):
+            try_sync_visibility(current_app._get_current_object())
+        return response
+
     return parent

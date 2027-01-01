@@ -34,7 +34,7 @@ make setup
 
 # 3. Edit your environment — all of these are required:
 #    SERVER_HOSTNAME, POSTGRES_PASSWORD, SECRET_KEY,
-#    SECURITY_PASSWORD_SALT, SKITAK_ADMIN_PASSWORD
+#    SECURITY_PASSWORD_SALT, OTS_CA_PASSWORD, SKITAK_ADMIN_PASSWORD
 nano docker/.env
 
 # 4. Build the dashboard (Nginx serves the static build)

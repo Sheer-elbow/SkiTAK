@@ -7,6 +7,7 @@ struct MapScreen: View {
     @EnvironmentObject var locationManager: LocationManager
     @EnvironmentObject var cotClient: CoTClient
     @EnvironmentObject var group: GroupStore
+    @EnvironmentObject var shared: ShareStore
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
     @AppStorage("skitak.map.base") private var base = MapLayers.topo.id
@@ -17,6 +18,7 @@ struct MapScreen: View {
     @State private var selection: MapSelection?
     @State private var cameraMove: CameraMove?
     @State private var hasFoundSelf = false
+    @State private var isShowingChat = false
     @State private var isShowingLayers = false
     @State private var isShowingStatus = false
     @State private var isShowingConditions = false
@@ -30,6 +32,7 @@ struct MapScreen: View {
                     overlays: overlays,
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
+                    points: shared.points,
                     ownPosition: ownPosition,
                     cameraMove: cameraMove,
                     now: timeline.date,
@@ -42,7 +45,10 @@ struct MapScreen: View {
                 HStack(alignment: .top) {
                     statusButton
                     Spacer()
-                    mapButtons
+                    VStack(spacing: 10) {
+                        mapButtons
+                        chatButton
+                    }
                 }
                 notices
                 Spacer()
@@ -57,6 +63,7 @@ struct MapScreen: View {
         }
         .onAppear(perform: findSelf)
         .onChange(of: locationManager.location) { findSelf() }
+        .sheet(isPresented: $isShowingChat) { ChatView() }
         .sheet(isPresented: $isShowingLayers) {
             LayersSheet(
                 base: $base, slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
@@ -129,6 +136,23 @@ struct MapScreen: View {
         }
         .frame(width: 48)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var chatButton: some View {
+        mapButton("bubble.left.and.bubble.right", "Chat") { isShowingChat = true }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .topTrailing) {
+                if shared.unreadCount > 0 {
+                    Text("\(shared.unreadCount)")
+                        .font(.caption.bold())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.red, in: Capsule())
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("\(shared.unreadCount) unread")
+                }
+            }
     }
 
     private func mapButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {

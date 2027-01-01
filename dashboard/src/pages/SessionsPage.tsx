@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { getSessions } from '@/api'
+import { EndSessionButton } from '@/components/sessions/EndSessionButton'
 import { ACTIVITY_LABELS, TEAM_COLORS, type TeamColor } from '@/types'
 
 export function SessionsPage() {
   const { data: sessions, isLoading } = useQuery({
     queryKey: ['sessions'],
     queryFn: getSessions,
+    refetchOnMount: 'always', // sessions start on the Live Map
   })
 
   if (isLoading) {
@@ -15,22 +17,28 @@ export function SessionsPage() {
 
   if (!sessions || sessions.length === 0) {
     return (
-      <div className="p-8 text-sm text-gray-400">
-        No sessions yet — start one from the Live Map.
+      <div className="p-8 text-sm text-gray-400 space-y-4">
+        <p>No sessions yet. Start one to record everyone's tracks.</p>
+        <SessionLink label="New session" />
       </div>
     )
   }
 
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-3 overflow-y-auto h-full">
-      <h2 className="text-lg font-semibold">Sessions</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Sessions</h2>
+        <SessionLink
+          label={sessions.some((s) => s.startedAt && !s.endedAt) ? 'Manage live session' : 'New session'}
+        />
+      </div>
       {sessions.map((s) => {
         const running = s.startedAt && !s.endedAt
         return (
+          <div key={s.id} className="flex flex-col sm:flex-row gap-2">
           <Link
-            key={s.id}
             to={`/sessions/${s.id}`}
-            className="block bg-surface-raised border border-surface-border rounded-xl px-4 py-3 hover:border-accent/50 transition-colors"
+            className="flex-1 min-w-0 bg-surface-raised border border-surface-border rounded-xl px-4 py-3 hover:border-accent/50 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -60,9 +68,23 @@ export function SessionsPage() {
               </div>
             </div>
           </Link>
+          {running && <EndSessionButton session={s} />}
+          </div>
         )
       })}
     </div>
+  )
+}
+
+/** Sessions are started and run from the Session tab beside the live map. */
+function SessionLink({ label }: { label: string }) {
+  return (
+    <Link
+      to="/?tab=session"
+      className="inline-block bg-accent hover:bg-blue-500 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-colors"
+    >
+      {label}
+    </Link>
   )
 }
 

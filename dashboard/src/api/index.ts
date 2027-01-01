@@ -18,8 +18,12 @@ export async function login(username: string, password: string): Promise<string>
   })
   if (data.response?.errors?.length) throw new Error(data.response.errors[0])
   setCsrfToken(data.response?.csrf_token ?? null)
+  if (!(await checkAuth())) throw new NotAdministratorError()
   return username
 }
+
+/** The password is right, but only administrators may use the website. */
+export class NotAdministratorError extends Error {}
 
 export async function logout(): Promise<void> {
   try {
@@ -29,13 +33,11 @@ export async function logout(): Promise<void> {
   }
 }
 
-/** Restore an existing session cookie on page load. Returns the username or null. */
+/** The signed-in administrator's username, or null. The website refuses everyone else. */
 export async function checkAuth(): Promise<string | null> {
   try {
-    const me = await request<{ username?: string; response?: { user?: { username?: string } } }>(
-      '/api/me',
-    )
-    return me.username ?? me.response?.user?.username ?? 'guide'
+    const me = await request<{ username?: string }>('/api/me')
+    return me.username ?? 'guide'
   } catch {
     return null
   }
@@ -49,6 +51,8 @@ interface ApiTeam {
   name: string
   color: string
   members?: Array<{ tak_uid: string; callsign: string }>
+  assigned?: string[]
+  saved_team_id?: string | null
 }
 
 interface ApiSession {
@@ -69,6 +73,8 @@ function toTeam(t: ApiTeam): Team {
     name: t.name,
     color: (t.color as Team['color']) ?? 'Cyan',
     members: t.members ?? [],
+    assigned: t.assigned ?? [],
+    savedTeamId: t.saved_team_id ?? null,
   }
 }
 
@@ -100,6 +106,7 @@ export function createSession(body: {
   name: string
   activity_type: string
   guide_uid: string
+  saved_team_ids?: string[]
 }) {
   return request<{ session_id: string }>('/api/skitak/sessions', {
     method: 'POST',
@@ -251,6 +258,14 @@ export function createTeam(sessionId: string, name: string, color: string) {
   return request<{ team_id: string }>(`/api/skitak/sessions/${sessionId}/teams`, {
     method: 'POST',
     body: JSON.stringify({ name, color }),
+  })
+}
+
+/** Copy a lasting team and its people into a session. */
+export function addSavedTeam(sessionId: string, savedTeamId: string) {
+  return request<{ team_id: string }>(`/api/skitak/sessions/${sessionId}/teams`, {
+    method: 'POST',
+    body: JSON.stringify({ saved_team_id: savedTeamId }),
   })
 }
 

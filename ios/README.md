@@ -8,13 +8,16 @@ What it does today:
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
+- **Team chat and shared points**, to a team, its instructors or one person
+  (admins can also write to everyone), working with iTAK,
+  TAK Aware and the website. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
   its dates. For Tignes and Val d'Isère it links to Météo-France for now
 - **Mountain forecast** for each ski area and any point you tap, at that height
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
-- **Queues without signal**: positions and SOS are saved and sent on reconnecting, with their original times
+- **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
@@ -57,14 +60,15 @@ With a free Apple ID, Xcode has to reinstall the app every 7 days.
 
 | Part | Job |
 |---|---|
-| `App/AppModel` | Ties location, connection and SOS together |
+| `App/AppModel` | Ties location, connection, chat and SOS together |
 | `DeepLink/` | Reads invite links, confirms the server, fetches the certificate |
 | `App/MapScreen` | The main screen: the map and everything on top of it |
 | `Map/` | Map sources (`MapLayers`), the MapLibre view, height and slope (`Terrain`) |
 | `Group/` | Reads other people's positions and SOS from the server's events |
+| `Group/ShareStore` | Messages and shared points. Who gets them is up to the server (`server/skitak/sharing.py`) |
 | `Location/` | GPS, which fixes to send (`SendPolicy`), CoT messages (`CoTBuilder`) |
 | `Network/CoTClient` | TLS connection to port 8089, reconnecting, sending in order |
-| `Network/EventQueue` | Unsent events, saved to disk; SOS first and never dropped |
+| `Network/EventQueue` | Unsent events, saved to disk; SOS first, then messages, neither ever dropped |
 
 The map is drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native),
 which Xcode downloads the first time you open the project. Its layers match the
@@ -105,6 +109,10 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
 
 - Someone appears on the map when their phone next reports, which takes up to
   30 seconds after you join.
+- New messages arrive only while the app is sharing or open. Any missed are
+  collected when it next connects.
+- iTAK and TAK Aware can't choose a team: what they send to All Chat Rooms goes
+  to every team the sender is in.
 - Slope is averaged over 25 m, so short steep steps can be missed.
 - The offline queue keeps the latest 500 positions, about 8 minutes of fast
   skiing. Older ones are dropped.

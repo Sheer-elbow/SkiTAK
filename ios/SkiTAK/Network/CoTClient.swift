@@ -36,7 +36,7 @@ final class CoTClient: ObservableObject {
     @Published private(set) var connectionState: ConnectionState = .disconnected
     @Published private(set) var queuedEventCount = 0
     @Published private(set) var isSOSQueued = false
-    /// An SOS, or the cancelling of one, is waiting to go
+    /// An SOS, the cancelling of one, or something shared is waiting to go
     @Published private(set) var isUrgentQueued = false
 
     /// Each CoT event the server sends, on the main thread
@@ -141,6 +141,18 @@ final class CoTClient: ObservableObject {
         sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
     }
 
+    /// A message, a shared point, or the removal of one
+    func share(_ xml: String) {
+        sendUrgently(xml, kind: .shared)
+    }
+
+    /// Ask for the teams and anything missed. Also happens on connecting.
+    func catchUp() {
+        queue.async {
+            if self.isReady, self.isIdentified { self.transmit(CoTBuilder.catchUpEvent()) }
+        }
+    }
+
     private func sendUrgently(_ xml: String, kind: EventQueue.Kind) {
         events.enqueue(xml: xml, kind: kind)
         publishQueue()
@@ -216,6 +228,7 @@ final class CoTClient: ObservableObject {
                 location: lastLocation, callsign: target.callsign, teamColor: target.teamColor
             ))
             isIdentified = true
+            transmit(CoTBuilder.catchUpEvent())
         }
         sendNext()
     }
@@ -250,6 +263,7 @@ final class CoTClient: ObservableObject {
     /// Send queued events one at a time, removing each once it has gone.
     private func sendNext() {
         guard isReady, !isSending, let target, let event = events.next() else { return }
+        let isFirst = !isIdentified
         if !isIdentified {
             if event.isUrgent {
                 transmit(CoTBuilder.helloWithoutFix(
@@ -266,6 +280,7 @@ final class CoTClient: ObservableObject {
             self.publishQueue()
             self.sendNext()
         }
+        if isFirst { transmit(CoTBuilder.catchUpEvent()) }
     }
 
     /// `onSuccess` is skipped on error; the lost connection is then handled

@@ -86,11 +86,11 @@ export function SessionReplayPage() {
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-surface-border flex-shrink-0">
-        <Link to="/sessions" className="text-xs text-gray-400 hover:text-white">
+        <Link to="/sessions" className="whitespace-nowrap text-xs text-gray-400 hover:text-white">
           ← Sessions
         </Link>
-        <h2 className="font-semibold text-sm">{detail.name}</h2>
-        <span className="text-xs text-gray-400">
+        <h2 className="font-semibold text-sm truncate">{detail.name}</h2>
+        <span className="hidden sm:inline text-xs text-gray-400">
           {ACTIVITY_LABELS[detail.activity_type as ActivityType] ?? detail.activity_type}
         </span>
         {!detail.ended_at && detail.started_at && (
@@ -100,9 +100,9 @@ export function SessionReplayPage() {
         )}
       </div>
 
-      <div className="flex flex-1 min-h-0">
-        {/* Participants sidebar */}
-        <div className="w-80 flex-shrink-0 border-r border-surface-border overflow-y-auto">
+      <div className="flex flex-col-reverse sm:flex-row flex-1 min-h-0">
+        {/* Participants sidebar — sits below the map on a phone */}
+        <div className="max-h-[35%] sm:max-h-none sm:w-80 flex-shrink-0 border-t sm:border-t-0 sm:border-r border-surface-border overflow-y-auto">
           {detail.participants.length === 0 && (
             <p className="p-4 text-xs text-gray-500">
               No track data recorded for this session.
@@ -119,7 +119,7 @@ export function SessionReplayPage() {
         </div>
 
         {/* Map + scrubber */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <div className="flex-1 min-h-0">
             {hasTracks ? (
               <ReplayMap tracks={tracks} currentTime={currentTime} />
@@ -131,7 +131,7 @@ export function SessionReplayPage() {
           </div>
 
           {hasTracks && (
-            <div className="flex items-center gap-3 px-4 py-3 border-t border-surface-border flex-shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 border-t border-surface-border flex-shrink-0">
               <button
                 onClick={() => setPlaying(!playing)}
                 className="w-9 h-9 rounded-full bg-accent hover:bg-blue-500 flex items-center justify-center text-sm"
@@ -150,11 +150,11 @@ export function SessionReplayPage() {
                 max={t1}
                 value={currentTime}
                 onChange={(e) => setCurrentTime(Number(e.target.value))}
-                className="flex-1 accent-blue-500"
+                className="flex-1 min-w-24 accent-blue-500"
                 aria-label="Replay position"
               />
 
-              <span className="text-xs font-mono text-gray-500 w-20 text-right">
+              <span className="hidden lg:block text-xs font-mono text-gray-500 w-20 text-right">
                 {new Date(t1).toLocaleTimeString()}
               </span>
 

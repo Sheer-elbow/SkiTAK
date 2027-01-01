@@ -17,6 +17,25 @@ struct CoTEvent {
     var cancelsEmergency = false
     var linkedUIDs: [String] = []
 
+    // Chat and shared points
+    var remarks: String?
+    var isChat = false
+    /// Who wrote a message or made a point: their phone's ID, and their name
+    var creatorUID = ""
+    var creator: String?
+    var destinationGroup: String?
+    var isDirect = false
+    /// From the server's answer to `CoTBuilder.catchUpEvent`
+    var teams: [ShareStore.Team] = []
+    var itemUIDs: Set<String> = []
+    private var isDevice = false
+
+    /// A marker, as opposed to someone's phone or a pointer that keeps moving
+    var isPlace: Bool {
+        !isDevice && teamColor == nil && !type.hasPrefix("b-m-p-s-p-")
+            && type.range(of: "^(b-m-p-|a-[a-z]-[A-Z])", options: .regularExpression) != nil
+    }
+
     /// Someone in the group, as opposed to a marker or a message
     var isPerson: Bool { type.hasPrefix("a-f-") && callsign != nil && teamColor != nil }
 
@@ -48,6 +67,17 @@ struct CoTEvent {
 
     private final class Reader: NSObject, XMLParserDelegate {
         var event = CoTEvent()
+        private var isInRemarks = false
+
+        func parser(_ parser: XMLParser, foundCharacters text: String) {
+            if isInRemarks { event.remarks = (event.remarks ?? "") + text }
+        }
+
+        func parser(
+            _ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?
+        ) {
+            if name == "remarks" { isInRemarks = false }
+        }
 
         func parser(
             _ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
@@ -69,6 +99,9 @@ struct CoTEvent {
                 event.coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             case "contact":
                 event.callsign = attributes["callsign"]?.trimmingCharacters(in: .whitespaces)
+                if attributes["endpoint"] != nil { event.isDevice = true }
+            case "takv":
+                event.isDevice = true
             case "__group":
                 event.teamColor = attributes["name"]
             case "track":
@@ -85,7 +118,35 @@ struct CoTEvent {
                     event.isEmergency = true
                 }
             case "link":
-                if let uid = attributes["uid"] { event.linkedUIDs.append(uid) }
+                if let uid = attributes["uid"] {
+                    event.linkedUIDs.append(uid)
+                    if event.creatorUID.isEmpty { event.creatorUID = uid }
+                }
+                if let name = attributes["parent_callsign"] { event.creator = name }
+            case "creator":  // TAK Aware and ATAK
+                if let uid = attributes["uid"] { event.creatorUID = uid }
+                if let name = attributes["callsign"] { event.creator = name }
+            case "__chat":
+                event.isChat = event.type == "b-t-f"
+                event.creator = attributes["senderCallsign"]
+            case "chatgrp":
+                event.creatorUID = attributes["uid0"] ?? ""
+            case "remarks":
+                isInRemarks = true
+            case "dest":
+                if let group = attributes["group"] {
+                    event.destinationGroup = group
+                    // Sent to each instructor's phone, so answers go to the sender
+                    event.isDirect = group == "skitak-instructors"
+                } else if attributes["uid"] != nil || attributes["callsign"] != nil {
+                    event.isDirect = true
+                }
+            case "team":
+                if let id = attributes["id"], let name = attributes["name"] {
+                    event.teams.append(ShareStore.Team(id: id, name: name))
+                }
+            case "item":
+                if let uid = attributes["uid"] { event.itemUIDs.insert(uid) }
             default:
                 break
             }

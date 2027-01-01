@@ -2,7 +2,7 @@ import Combine
 import CoreLocation
 import Foundation
 
-/// Ties location, connection and SOS together. It outlives any screen, so
+/// Ties location, connection, chat and SOS together. It outlives any screen, so
 /// sharing carries on while the phone is locked.
 final class AppModel: ObservableObject {
 
@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
     let location: LocationManager
     let cot: CoTClient
     let group: GroupStore
+    let shared: ShareStore
 
     @Published private(set) var isSharing: Bool
     /// Saved, so that an SOS can still be seen and cancelled after a restart
@@ -31,11 +32,13 @@ final class AppModel: ObservableObject {
         location: LocationManager = LocationManager(),
         cot: CoTClient = CoTClient(),
         group: GroupStore = GroupStore(),
+        shared: ShareStore = ShareStore(),
         defaults: UserDefaults = .standard
     ) {
         self.location = location
         self.cot = cot
         self.group = group
+        self.shared = shared
         self.defaults = defaults
         isSharing = defaults.object(forKey: "skitak.sharing") as? Bool ?? true
         let saved = defaults.data(forKey: Self.sosKey)
@@ -57,12 +60,24 @@ final class AppModel: ObservableObject {
             self.sendSOS(at: fix)
         }
         cot.incomingCoT
-            .sink { [weak group] xml in group?.receive(xml) }
+            .sink { [weak group, weak shared] xml in
+                group?.receive(xml)
+                shared?.receive(xml)
+            }
             .store(in: &subscriptions)
         group.onSOS = { sos in
             NotificationManager.show(
                 title: "SOS from \(sos.callsign)",
                 body: "Open SkiTAK to see where they are."
+            )
+        }
+
+        shared.onNew = { [weak shared] item in
+            if item.kind == .message, shared?.isShowingChat == true { return }
+            NotificationManager.show(
+                title: item.kind == .message ? item.sender : "\(item.sender) shared a point",
+                body: item.text,
+                id: "shared"  // only the latest, so catching up isn't a flood
             )
         }
 
@@ -74,6 +89,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.group.removeAll()
+                self.shared.removeAll()
                 switch self.sos {
                 case .waitingForSignal: self.sos = .waitingForFix
                 case .sent: self.sos = .idle
@@ -122,11 +138,44 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// While paused, only an SOS or its cancelling keeps anything running
+    /// While paused, only an SOS, its cancelling, or something shared keeps anything running
     private func stopIfPaused() {
         guard !isSharing, sos != .waitingForFix else { return }
         location.stopTracking()
         if !cot.isUrgentQueued { cot.disconnect() }
+    }
+
+    // MARK: - Chat and shared points
+
+    func sendMessage(_ text: String, to recipient: ShareStore.Recipient) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let callsign = cot.configuration?.callsign else { return }
+        share(CoTBuilder.messageEvent(text, to: recipient, callsign: callsign), to: recipient)
+    }
+
+    func sharePoint(_ name: String, latitude: Double, longitude: Double, with team: ShareStore.Team) {
+        guard let callsign = cot.configuration?.callsign else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ShareStore.maxNameLength)
+        share(CoTBuilder.pointEvent(
+            name: name.isEmpty ? "Point" : String(name),
+            at: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+            to: team, callsign: callsign
+        ), to: .team(team))
+    }
+
+    private func share(_ xml: String, to recipient: ShareStore.Recipient) {
+        shared.addOwn(xml, to: recipient)
+        cot.share(xml)
+    }
+
+    /// The server ignores a second copy, so this can't send it twice
+    func sendAgain(_ item: ShareStore.Item) {
+        if let xml = item.xml { cot.share(xml) }
+    }
+
+    func removePoint(_ item: ShareStore.Item) {
+        shared.remove(item.id)
+        cot.share(CoTBuilder.removePointEvent(id: item.id))
     }
 
     // MARK: - SOS

@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the app as a new member of a group would: joining, the map, an SOS, saving a picture of each screen. Needs
+/// Uses the app as a new member of a group would: joining, the map, chat, an SOS, saving a picture of each screen. Needs
 /// `ios/test-server.py`, as set up in .github/workflows/ios-walkthrough.yml.
 final class WalkthroughTests: XCTestCase {
 
@@ -38,6 +38,7 @@ final class WalkthroughTests: XCTestCase {
         pause(8)  // for the map's pictures to load
         picture("map-with-group")
 
+        chatAndShareAPoint()
         chooseLayers()
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
@@ -74,6 +75,37 @@ final class WalkthroughTests: XCTestCase {
         sharing.switches.firstMatch.exists ? sharing.switches.firstMatch.tap() : sharing.tap()
         XCTAssertTrue(app.staticTexts["Paused"].firstMatch.waitForExistence(timeout: 30))
         picture("paused")
+    }
+
+    private func chatAndShareAPoint() {
+        app.buttons["Chat"].tap()
+        XCTAssertTrue(app.staticTexts["Lunch at one?"].waitForExistence(timeout: 20))
+        let message = app.descendants(matching: .any)["message"].firstMatch
+        message.tap()
+        message.typeText("See you there")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 20))
+        picture("chat")
+        XCTAssertFalse(app.buttons["Not confirmed. Try again"].exists)
+        app.buttons["Done"].firstMatch.tap()
+
+        let place = app.otherElements["map"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        place.tap()
+        let share = app.buttons["Share this point"]
+        XCTAssertTrue(share.waitForExistence(timeout: 20))
+        share.tap()
+        let question = app.alerts["Share this point"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        question.textFields.firstMatch.typeText("Meet here")
+        picture("share-a-point")
+        question.buttons["Share with Family"].tap()
+        pause(3)
+        place.tap()  // now on the new point
+        let remove = app.buttons["Remove for everyone"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 20))
+        picture("shared-point")
+        remove.tap()
     }
 
     private func chooseLayers() {

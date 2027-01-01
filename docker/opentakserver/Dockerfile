@@ -7,7 +7,7 @@
 FROM python:3.11 AS wheels
 
 # Pin the OTS version so builds are reproducible — bump deliberately.
-# docker/qr/itak.py must support the version chosen here.
+# docker/qr/itak.py and docker/teams/patch.py must support the version chosen here.
 # psycopg (v3) matches OTS's postgresql+psycopg:// SQLAlchemy driver.
 ARG OTS_VERSION=1.8.4
 RUN pip wheel --no-cache-dir --wheel-dir /wheels \
@@ -40,6 +40,13 @@ RUN root="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/
 # SkiTAK plugin — discovered by OTS via the opentakserver.plugin entry point
 COPY server/ /opt/skitak-server/
 RUN pip install --no-cache-dir /opt/skitak-server
+
+# Keep direct messages inside teams. Needs the plugin above, and fails the build
+# if the OTS source isn't the expected 1.8.4.
+COPY docker/teams/ /opt/teams/
+RUN root="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/opentakserver" \
+    && python /opt/teams/patch.py "$root" \
+    && python /opt/teams/test_patch.py "$root"
 
 COPY docker/opentakserver/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

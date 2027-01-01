@@ -3,7 +3,9 @@ import SwiftUI
 
 /// About the person or place last tapped on the map
 struct SelectionCard: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var group: GroupStore
+    @EnvironmentObject var shared: ShareStore
     @EnvironmentObject var locationManager: LocationManager
 
     let selection: MapSelection
@@ -18,7 +20,12 @@ struct SelectionCard: View {
                 }
             case .point(let latitude, let longitude):
                 let point = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-                PointDetails(point: point, distance: distance(to: point))
+                VStack(alignment: .leading, spacing: 8) {
+                    PointDetails(point: point, distance: distance(to: point))
+                    SharePointButton(latitude: latitude, longitude: longitude, onShared: onClose)
+                }
+            case .shared(let id):
+                sharedPoint(id)
             }
             Spacer(minLength: 8)
             Button(action: onClose) {
@@ -30,6 +37,35 @@ struct SelectionCard: View {
         .padding(.leading, 14)
         .padding(.bottom, 12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder
+    private func sharedPoint(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let point = shared.item(id) {
+                Text(point.text).font(.headline)
+                Text((point.isOwn ? "You" : point.sender)
+                    + (shared.destination(of: point).map { " to \($0)" } ?? "")
+                    + " · " + point.time.formatted(date: .abbreviated, time: .shortened))
+                    .foregroundStyle(.secondary)
+                if let distance = distance(to: point.coordinate) {
+                    Text(distance).foregroundStyle(.secondary)
+                }
+                if !point.isConfirmed {
+                    Button("Not confirmed. Try again") { model.sendAgain(point) }
+                }
+                if point.isOwn {
+                    Button("Remove for everyone", role: .destructive) {
+                        model.removePoint(point)
+                        onClose()
+                    }
+                }
+            } else {
+                Text("This point was removed").foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 12)
     }
 
     @ViewBuilder

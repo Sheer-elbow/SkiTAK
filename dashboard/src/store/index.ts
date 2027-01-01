@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Geofence, PlannedRoute } from '@/api'
-import type { ChatMessage, Client, EmergencyAlert, POI, Session } from '@/types'
+import type { Client, EmergencyAlert, POI, SavedTeam, Session } from '@/types'
 
 type AuthStatus = 'checking' | 'authenticated' | 'anonymous'
 
@@ -14,6 +14,10 @@ interface AppState {
   // Active session
   activeSession: Session | null
   setActiveSession: (session: Session | null) => void
+
+  // Lasting teams, kept outside sessions
+  savedTeams: SavedTeam[]
+  setSavedTeams: (teams: SavedTeam[]) => void
 
   // Planned route for the active session
   plannedRoute: PlannedRoute | null
@@ -30,7 +34,7 @@ interface AppState {
 
   // Live clients — keyed by device (EUD) UID
   clients: Record<string, Client>
-  upsertClient: (client: Client) => void
+  upsertClient: (client: Omit<Client, 'teamName' | 'teamColor'>) => void
   markStaleClients: () => void
 
   // Emergency alerts (b-a-o-* CoT)
@@ -38,9 +42,9 @@ interface AppState {
   upsertAlert: (alert: EmergencyAlert) => void
   dismissAlert: (uid: string) => void
 
-  // Chat
-  messages: ChatMessage[]
-  addMessage: (msg: ChatMessage) => void
+  // A point being added to share: waiting for a click on the map, then where it was
+  newPoint: 'choosing' | { lat: number; lon: number } | null
+  setNewPoint: (point: AppState['newPoint']) => void
 
   // POIs
   pois: POI[]
@@ -56,6 +60,28 @@ interface AppState {
 
 const STALE_THRESHOLD_MS = 5 * 60 * 1000  // 5 minutes
 
+/**
+ * The team someone is shown in. Their team in the running session comes first,
+ * then their first lasting team, so people have a colour when no session is
+ * running. Someone in several teams still gets one colour.
+ */
+function teamOf(
+  client: Pick<Client, 'uid' | 'callsign'>,
+  { activeSession, savedTeams }: Pick<AppState, 'activeSession' | 'savedTeams'>,
+): Pick<Client, 'teamName' | 'teamColor'> {
+  const team =
+    activeSession?.teams.find((t) =>
+      t.members.some((m) => m.tak_uid === client.uid || m.callsign === client.callsign),
+    ) ?? savedTeams.find((t) => t.clients.some((c) => c.tak_uids.includes(client.uid)))
+  return { teamName: team?.name ?? null, teamColor: team?.color ?? 'Cyan' }
+}
+
+function regroup(clients: AppState['clients'], teams: Pick<AppState, 'activeSession' | 'savedTeams'>) {
+  return Object.fromEntries(
+    Object.entries(clients).map(([uid, c]) => [uid, { ...c, ...teamOf(c, teams) }]),
+  )
+}
+
 export const useStore = create<AppState>((set) => ({
   authStatus: 'checking',
   currentUser: null,
@@ -66,8 +92,16 @@ export const useStore = create<AppState>((set) => ({
   setActiveSession: (session) =>
     set((state) => ({
       activeSession: session,
+      clients: regroup(state.clients, { activeSession: session, savedTeams: state.savedTeams }),
       // Route belongs to a session — drop it when the session changes
       plannedRoute: session && session.id === state.activeSession?.id ? state.plannedRoute : null,
+    })),
+
+  savedTeams: [],
+  setSavedTeams: (savedTeams) =>
+    set((state) => ({
+      savedTeams,
+      clients: regroup(state.clients, { activeSession: state.activeSession, savedTeams }),
     })),
 
   plannedRoute: null,
@@ -86,7 +120,7 @@ export const useStore = create<AppState>((set) => ({
   clients: {},
   upsertClient: (client) =>
     set((state) => ({
-      clients: { ...state.clients, [client.uid]: client },
+      clients: { ...state.clients, [client.uid]: { ...client, ...teamOf(client, state) } },
     })),
   markStaleClients: () =>
     set((state) => {
@@ -108,12 +142,8 @@ export const useStore = create<AppState>((set) => ({
   dismissAlert: (uid) =>
     set((state) => ({ alerts: state.alerts.filter((a) => a.uid !== uid) })),
 
-  messages: [],
-  addMessage: (msg) =>
-    set((state) => ({
-      // Keep last 200 messages in memory
-      messages: [...state.messages.slice(-199), msg],
-    })),
+  newPoint: null,
+  setNewPoint: (newPoint) => set({ newPoint }),
 
   pois: [],
   addPoi: (poi) => set((state) => ({ pois: [...state.pois, poi] })),

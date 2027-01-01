@@ -24,9 +24,8 @@ export function ClientList() {
   }
 
   return (
-    <div className="divide-y divide-surface-border overflow-y-auto">
+    <div className="divide-y divide-surface-border">
       {sorted.map((client) => {
-        const team = activeSession?.teams.find((t) => t.members.some((m) => m.tak_uid === client.uid))
         const teamColor = TEAM_COLORS[client.teamColor]
         const isSelected = client.uid === selectedUid
 
@@ -56,9 +55,9 @@ export function ClientList() {
                 )}
               </div>
 
-              {team && (
+              {client.teamName && (
                 <div className="text-xs text-gray-400 mt-0.5" style={{ color: teamColor }}>
-                  {team.name}
+                  {client.teamName}
                 </div>
               )}
 

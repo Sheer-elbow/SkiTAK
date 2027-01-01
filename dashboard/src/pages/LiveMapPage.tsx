@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LiveMap } from '@/components/map/LiveMap'
 import { ClientList } from '@/components/sidebar/ClientList'
 import { ChatPanel } from '@/components/chat/ChatPanel'
@@ -9,14 +10,16 @@ import clsx from 'clsx'
 type Tab = 'clients' | 'chat' | 'session'
 
 export function LiveMapPage() {
-  const [tab, setTab] = useState<Tab>('clients')
+  // The Sessions page links here with ?tab=session
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'session' ? 'session' : 'clients')
   const clients = useStore((s) => s.clients)
   const onlineCount = Object.values(clients).filter((c) => c.isOnline).length
 
   return (
-    <div className="flex h-full">
-      {/* Sidebar */}
-      <div className="w-72 flex-shrink-0 flex flex-col border-r border-surface-border">
+    <div className="flex flex-col-reverse sm:flex-row h-full">
+      {/* Sidebar — sits below the map on a phone */}
+      <div className="h-[45%] sm:h-auto sm:w-72 flex-shrink-0 flex flex-col border-t sm:border-t-0 sm:border-r border-surface-border">
         <div className="flex border-b border-surface-border">
           {([
             { id: 'clients' as Tab, label: 'Tracking' },
@@ -41,7 +44,7 @@ export function LiveMapPage() {
           ))}
         </div>
 
-        <div className="flex-1 overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {tab === 'clients' && <ClientList />}
           {tab === 'chat'    && <ChatPanel />}
           {tab === 'session' && <SessionPanel />}
@@ -49,7 +52,7 @@ export function LiveMapPage() {
       </div>
 
       {/* Map */}
-      <div className="flex-1 relative">
+      <div className="flex-1 min-h-0 relative">
         <LiveMap />
       </div>
     </div>

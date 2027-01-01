@@ -78,6 +78,78 @@ enum CoTBuilder {
         )
     }
 
+    // MARK: - Chat and shared points (server/skitak/sharing.py)
+
+    static let syncType = "t-x-skitak"
+
+    /// Asks the server for this phone's teams, and any chat and points it missed
+    static func catchUpEvent() -> String {
+        event(
+            uid: "\(deviceUID)-catch-up", type: syncType, how: "h-g-i-g-o",
+            time: Date(), staleAfter: 60, point: noPoint, detail: ""
+        )
+    }
+
+    /// Teams share the one room that every TAK app has
+    static func messageEvent(_ text: String, to recipient: ShareStore.Recipient, callsign: String) -> String {
+        let room: String, roomName: String
+        switch recipient {
+        case .team: (room, roomName) = ("All Chat Rooms", "All Chat Rooms")
+        case .person(let uid, let name): (room, roomName) = (escape(uid), escape(name))
+        }
+        let id = UUID().uuidString
+        let now = Date()
+        return event(
+            uid: "GeoChat.\(deviceUID).\(room).\(id)", type: "b-t-f", how: "h-g-i-g-o",
+            time: now, staleAfter: shareFor, point: noPoint,
+            detail: "<__chat parent=\"RootContactGroup\" groupOwner=\"false\" messageId=\"\(id)\""
+                + " chatroom=\"\(roomName)\" id=\"\(room)\" senderCallsign=\"\(escape(callsign))\">"
+                + "<chatgrp uid0=\"\(deviceUID)\" uid1=\"\(room)\" id=\"\(room)\"/></__chat>"
+                + "<link uid=\"\(deviceUID)\" type=\"a-f-G-U-C\" relation=\"p-p\"/>"
+                + "<remarks source=\"BAO.F.SkiTAK.\(deviceUID)\" to=\"\(room)\" time=\"\(iso8601(now))\">"
+                + "\(escape(text))</remarks>"
+                + destination(recipient)
+        )
+    }
+
+    /// A yellow spot marker
+    static func pointEvent(
+        name: String, at coordinate: CLLocationCoordinate2D, to team: ShareStore.Team, callsign: String
+    ) -> String {
+        event(
+            uid: UUID().uuidString, type: "b-m-p-s-m", how: "h-g-i-g-o",
+            time: Date(), staleAfter: shareFor,
+            point: "<point lat=\"\(format(coordinate.latitude, 7))\" lon=\"\(format(coordinate.longitude, 7))\""
+                + " hae=\"\(unknown)\" ce=\"\(unknown)\" le=\"\(unknown)\"/>",
+            detail: "<contact callsign=\"\(escape(name))\"/>"
+                + "<link uid=\"\(deviceUID)\" type=\"a-f-G-U-C\" parent_callsign=\"\(escape(callsign))\""
+                + " relation=\"p-p\"/>"
+                + "<color argb=\"-256\"/><usericon iconsetpath=\"COT_MAPPING_SPOTMAP/b-m-p-s-m/-256\"/>"
+                + "<archive/>" + destination(.team(team))
+        )
+    }
+
+    static func removePointEvent(id: String) -> String {
+        event(
+            uid: UUID().uuidString, type: "t-x-d-d", how: "h-g-i-g-o",
+            time: Date(), staleAfter: 10 * 60, point: noPoint,
+            detail: "<link uid=\"\(escape(id))\" type=\"b-m-p-s-m\" relation=\"p-p\"/><__forcedelete/>"
+        )
+    }
+
+    /// As long as the server keeps them
+    private static let shareFor: TimeInterval = 7 * 24 * 60 * 60
+
+    /// __skitak asks the server to send this phone a copy, which confirms it
+    private static func destination(_ recipient: ShareStore.Recipient) -> String {
+        let dest: String
+        switch recipient {
+        case .team(let team): dest = team.id.isEmpty ? "" : "<dest group=\"\(escape(team.id))\"/>"
+        case .person(let uid, _): dest = "<dest uid=\"\(escape(uid))\"/>"
+        }
+        return (dest.isEmpty ? "" : "<marti>\(dest)</marti>") + "<__skitak/>"
+    }
+
     // MARK: - Pieces
 
     private static func event(
@@ -130,7 +202,9 @@ enum CoTBuilder {
     }
 
     static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;")
+        // Control characters, which can be pasted in, aren't allowed in XML
+        text.filter { $0 == "\n" || !$0.unicodeScalars.contains { $0.value < 0x20 } }
+            .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")

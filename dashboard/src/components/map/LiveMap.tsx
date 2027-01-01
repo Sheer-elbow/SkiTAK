@@ -4,6 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
 import { escapeHtml } from '@/lib/html'
+import { sharedApi } from '@/api/shared'
+import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
@@ -24,6 +26,7 @@ export function LiveMap() {
   const markers = useRef<Record<string, maplibregl.Marker>>({})
   const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
   const pois = useStore((s) => s.pois)
@@ -35,6 +38,9 @@ export function LiveMap() {
   const geofences = useStore((s) => s.geofences)
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
+  const newPoint = useStore((s) => s.newPoint)
+  const shared = useShared().data?.items
+  const { mutate: removePoint } = useSharedChange(sharedApi.removePoint)
   const drawingFence = useStore((s) => s.drawingFence)
   const drawingRef = useRef(drawingFence)
   drawingRef.current = drawingFence
@@ -68,9 +74,10 @@ export function LiveMap() {
 
     // Click-to-draw: while drawing, clicks add polygon vertices
     map.current.on('click', (e) => {
-      if (useStore.getState().drawingFence !== null) {
-        useStore.getState().addDrawingPoint({ lat: e.lngLat.lat, lon: e.lngLat.lng })
-      }
+      const { drawingFence, addDrawingPoint, newPoint, setNewPoint } = useStore.getState()
+      const place = { lat: e.lngLat.lat, lon: e.lngLat.lng }
+      if (drawingFence !== null) addDrawingPoint(place)
+      else if (newPoint) setNewPoint(place)
     })
 
     return () => {
@@ -88,8 +95,8 @@ export function LiveMap() {
   useEffect(() => {
     if (map.current?.isStyleLoaded()) syncFences(map.current, geofences, drawingFence)
     const canvas = map.current?.getCanvas()
-    if (canvas) canvas.style.cursor = drawingFence !== null ? 'crosshair' : ''
-  }, [geofences, drawingFence])
+    if (canvas) canvas.style.cursor = drawingFence !== null || newPoint ? 'crosshair' : ''
+  }, [geofences, drawingFence, newPoint])
 
   // ── Switch base layer / overlays ─────────────────────────────────────────
   useEffect(() => {
@@ -166,6 +173,40 @@ export function LiveMap() {
     })
   }, [pois])
 
+  // ── Shared points, and the one being added ───────────────────────────────
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const pins = (shared ?? []).flatMap((item) => {
+      if (item.kind !== 'point' || item.lat == null || item.lon == null) return []
+      const popup = document.createElement('div')
+      const line = (text: string, className: string) => {
+        popup.appendChild(Object.assign(document.createElement('div'), { textContent: text, className }))
+      }
+      line(item.text, 'font-medium text-sm')
+      line(`From ${item.sender}${item.to.length ? ` to ${item.to.join(', ')}` : ''}`, 'text-xs text-gray-400')
+      const remove = document.createElement('button')
+      remove.textContent = 'Remove for everyone'
+      remove.className = 'mt-2 text-xs text-accent-red'
+      remove.addEventListener('click', () => removePoint(item.uid))
+      popup.appendChild(remove)
+      return new maplibregl.Marker({ element: createPinElement(item.text), anchor: 'top' })
+        .setLngLat([item.lon, item.lat])
+        .setOffset([0, -14])
+        .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
+        .addTo(m)
+    })
+    return () => pins.forEach((pin) => pin.remove())
+  }, [shared])
+
+  useEffect(() => {
+    if (!map.current || !newPoint || newPoint === 'choosing') return
+    const pin = new maplibregl.Marker({ color: '#f59e0b' })
+      .setLngLat([newPoint.lon, newPoint.lat])
+      .addTo(map.current)
+    return () => void pin.remove()
+  }, [newPoint])
+
   // ── Auto-fit bounds to connected clients ─────────────────────────────────
   useEffect(() => {
     if (!map.current) return
@@ -198,10 +239,17 @@ export function LiveMap() {
         <span className="text-gray-400">/{Object.keys(clients).length} online</span>
       </div>
 
-      {/* Layer switchers — sit clear of a two-line attribution */}
-      <div className="absolute bottom-16 left-3 flex flex-col items-start gap-1">
+      {/* Layer switchers — behind a button on a phone; otherwise clear of a two-line attribution */}
+      <div className="absolute z-10 top-14 sm:top-auto sm:bottom-16 left-3 right-16 sm:right-auto flex flex-col items-start gap-1 pointer-events-none">
+        <button
+          onClick={() => setShowLayers(!showLayers)}
+          aria-expanded={showLayers}
+          className="sm:hidden pointer-events-auto bg-surface-raised/90 backdrop-blur rounded-lg px-3 text-sm font-medium border border-surface-border"
+        >
+          Layers {showLayers ? '▴' : '▾'}
+        </button>
         {overlays.slopes && (
-          <div className="flex gap-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border pointer-events-none">
+          <div className="flex flex-wrap gap-x-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border">
             {SLOPE_LEGEND.map(({ label, color }) => (
               <span key={label} className="flex items-center gap-1">
                 <span className="w-3 h-3 rounded-sm" style={{ background: color }} />
@@ -210,7 +258,7 @@ export function LiveMap() {
             ))}
           </div>
         )}
-        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+        <div className={clsx(layerRow, !showLayers && 'max-sm:hidden')}>
           {(Object.keys(OVERLAYS) as Overlay[]).map((key) => (
             <LayerButton
               key={key}
@@ -221,7 +269,7 @@ export function LiveMap() {
             />
           ))}
         </div>
-        <div className="flex gap-1 bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border">
+        <div className={clsx(layerRow, !showLayers && 'max-sm:hidden')}>
           {(Object.keys(BASE_LAYERS) as BaseLayer[]).map((key) => (
             <LayerButton
               key={key}
@@ -235,6 +283,9 @@ export function LiveMap() {
     </div>
   )
 }
+
+const layerRow =
+  'flex flex-wrap gap-1 pointer-events-auto bg-surface-raised/90 backdrop-blur rounded-lg p-1 border border-surface-border'
 
 function LayerButton({ label, title, active, onClick }: {
   label: string
@@ -270,6 +321,19 @@ function createMarkerElement(callsign: string, color: string, selected: boolean,
     <div class="mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium text-white shadow"
          style="background:rgba(0,0,0,0.65)">
       ${escapeHtml(callsign)}
+    </div>
+  `
+  return el
+}
+
+/** A diamond, so that it isn't taken for a person */
+function createPinElement(name: string) {
+  const el = document.createElement('div')
+  el.className = 'flex flex-col items-center cursor-pointer'
+  el.innerHTML = `
+    <div class="w-5 h-5 my-1 rotate-45 border-2 border-white bg-accent-amber shadow-lg"></div>
+    <div class="px-1.5 py-0.5 rounded text-xs font-medium text-white" style="background:rgba(0,0,0,0.65)">
+      ${escapeHtml(name)}
     </div>
   `
   return el

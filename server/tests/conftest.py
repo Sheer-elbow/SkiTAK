@@ -23,8 +23,11 @@ DATABASE_URI = os.environ.get(
 )
 
 TABLES = [
+    "skitak_shared",
     "skitak_pois",
     "skitak_session_clients",
+    "skitak_saved_team_clients",
+    "skitak_saved_teams",
     "skitak_clients",
     "skitak_invite_tokens",
     "skitak_track_points",

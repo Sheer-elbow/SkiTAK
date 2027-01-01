@@ -6,6 +6,7 @@ import Foundation
 /// a live connection, so nothing is lost if the signal or the app goes away.
 ///
 ///   - An SOS, or the cancelling of one, goes first and is never dropped.
+///   - Messages and shared points go next, and aren't dropped either.
 ///   - Positions go oldest first and are capped at `maxPositionEvents`;
 ///     beyond that the oldest are dropped.
 ///   - The queue is saved to disk, so it survives a force-quit or crash.
@@ -21,7 +22,7 @@ final class EventQueue {
     }
 
     enum Kind: String, Codable {
-        case position, sos, sosCancel
+        case position, sos, sosCancel, shared
     }
 
     private let maxPositionEvents: Int
@@ -64,7 +65,10 @@ final class EventQueue {
 
     /// The next event to send. It stays queued until `remove` confirms it went.
     func next() -> QueuedEvent? {
-        lock.withLock { events.first(where: \.isUrgent) ?? events.first }
+        lock.withLock {
+            events.first { $0.kind == .sos || $0.kind == .sosCancel }
+                ?? events.first(where: \.isUrgent) ?? events.first
+        }
     }
 
     func remove(_ id: UUID) {

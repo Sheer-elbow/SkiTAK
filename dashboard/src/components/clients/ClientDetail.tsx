@@ -1,6 +1,6 @@
 import { SkierAccess } from './SkierAccess'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clientsApi, ClientRecord, SessionSummary } from '@/api/clients'
 import { ACTIVITY_LABELS } from '@/types'
 import { formatDistanceToNow, format } from 'date-fns'
@@ -47,7 +47,7 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
             <p className="text-xs text-gray-400 font-mono">{data.callsign}</p>
           </div>
         </div>
-        <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        <button onClick={onClose} className="text-gray-400 hover:text-white text-xl" aria-label="Close">×</button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -73,6 +73,10 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
                 {data.notes}
               </div>
             )}
+          </Section>
+
+          <Section title="Who they see">
+            <SeesEveryone client={data} />
           </Section>
 
           <Section title="TAK Aware · Enrolment">
@@ -108,6 +112,39 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
   )
 }
 
+function SeesEveryone({ client }: { client: ClientRecord }) {
+  const queryClient = useQueryClient()
+  const change = useMutation({
+    mutationFn: (sees_everyone: boolean) => clientsApi.update(client.id, { sees_everyone }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['client', client.id] }),
+        queryClient.invalidateQueries({ queryKey: ['clients'] }),
+      ]),
+  })
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={client.sees_everyone}
+          disabled={change.isPending}
+          onChange={(e) => change.mutate(e.target.checked)}
+        />
+        Admin: their phone sees everyone
+      </label>
+      <p className="text-xs text-gray-500">
+        {client.sees_everyone
+          ? 'Everyone can see and message them too.'
+          : 'They see only the people in their teams, and admins.'}
+      </p>
+      {change.isError && (
+        <p className="text-xs text-accent-red">That change did not save. Please try again.</p>
+      )}
+    </div>
+  )
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="px-4 py-3 text-center">
@@ -129,9 +166,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null
   return (
-    <div className="flex justify-between text-sm py-1">
+    <div className="flex justify-between gap-4 text-sm py-1">
       <span className="text-gray-500">{label}</span>
-      <span className="text-gray-200">{value}</span>
+      <span className="text-gray-200 min-w-0 break-words">{value}</span>
     </div>
   )
 }
