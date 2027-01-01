@@ -193,10 +193,10 @@ def enroll_json(token: str):
     if not invite or invite["used_at"] is not None:
         return jsonify({"error": "Invalid or expired invite link"}), 410
 
-    callsign = _enrollment_callsign(invite)
-    if callsign is None:
-        return jsonify({"error": "Invalid or expired invite link"}), 410
     try:
+        callsign = _enrollment_callsign(invite)
+        if callsign is None:
+            return jsonify({"error": "Invalid or expired invite link"}), 410
         client_p12 = _issue_p12(callsign)
         _create_device_identity(callsign, invite)
     except Exception as e:
@@ -253,10 +253,10 @@ def enroll_package(token: str):
         ), 410
 
     # First download: issue cert and consume the token
-    callsign = _enrollment_callsign(invite)
-    if callsign is None:
-        return jsonify({"error": "Invalid or expired invite link"}), 410
     try:
+        callsign = _enrollment_callsign(invite)
+        if callsign is None:
+            return jsonify({"error": "Invalid or expired invite link"}), 410
         client_p12 = _issue_p12(callsign)
         _create_device_identity(callsign, invite)
     except Exception as e:

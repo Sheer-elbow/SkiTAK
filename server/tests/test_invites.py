@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 from tests_support import add_client, add_device, call, clean_accounts
 
-from skitak import clients, enrollment, teams
+from skitak import clients, enrollment, teams, visibility
 from skitak.groups import deactivate_device_user
 
 
@@ -138,3 +138,28 @@ def test_a_new_person_never_gets_an_old_accounts_name(app, phones):
         assert (status, made["callsign"]) == (201, expected)
     assert call(app, clients.create_client, body={"display_name": "C", "callsign": "chloew"})[1][
         "callsign"] == "chloew3"
+
+
+def test_a_blocked_phone_is_cut_off_before_its_history_moves(app, client, phones, monkeypatch):
+    chloe = add_client(phones, "ChloeW")
+    team = call(app, teams.create_saved_team, body={"name": "Family"})[1]["id"]
+    call(app, teams.add_team_client, team, chloe)
+    add_device(phones, "ChloeW", "LOST")
+    old = phones.execute(text("SELECT user_id FROM euds")).scalar_one()
+    token = _invite(app, chloe)
+    visibility.sync_visibility(app)
+    deactivate_device_user("ChloeW")
+    cut_off = []
+
+    def rabbit_is_down(app, users):
+        raise ConnectionError
+
+    def rebind(app, users):
+        if users is None or old in users:
+            cut_off.append(phones.execute(text("SELECT user_id FROM euds")).scalar_one())
+
+    monkeypatch.setattr(visibility, "_rebind_phones", rabbit_is_down)
+    assert _join(client, token)[0] == 500
+    monkeypatch.setattr(visibility, "_rebind_phones", rebind)
+    assert _join(client, token)[0] == 200
+    assert cut_off[0] == old

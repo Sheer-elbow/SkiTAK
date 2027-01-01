@@ -19,6 +19,8 @@ from flask_security.utils import hash_password
 from opentakserver.extensions import db, logger
 from sqlalchemy import text
 
+from .visibility import sync_visibility
+
 
 def create_device_user(callsign: str):
     """
@@ -64,6 +66,9 @@ def replace_account(callsign: str, token: str) -> str | None:
     they redeem an invite. Their phones' history and what they shared move to it.
     Returns the new name, or None if no one has the old one any more.
     """
+    # The old phone may still be connected, and is found by its account. So cut it
+    # off before its history moves. If that fails, the invite can be tried again.
+    sync_visibility(current_app._get_current_object())
     new = free_callsign(callsign)
     renamed = db.session.execute(
         text("UPDATE skitak_clients SET callsign = :new WHERE callsign = :old"),
