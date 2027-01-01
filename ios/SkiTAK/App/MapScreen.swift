@@ -10,13 +10,18 @@ struct MapScreen: View {
     @EnvironmentObject var shared: ShareStore
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
-    @AppStorage("skitak.map.base") private var base = MapLayers.topo.id
+    /// Empty until someone picks a map
+    @AppStorage("skitak.map.base") private var pickedBase = ""
+    @State private var localBase = MapLayers.defaultBase(at: GroupMapView.startingPoint).id
     @AppStorage("skitak.map.slopes") private var showsSlopes = false
     @AppStorage("skitak.map.routes") private var showsRoutes = false
     @AppStorage("skitak.map.pistes") private var showsPistes = true
 
     @State private var selection: MapSelection?
     @State private var cameraMove: CameraMove?
+    @State private var camera = MapCamera()
+    @State private var is3D = false
+    @State private var has3DFailed = false
     @State private var hasFoundSelf = false
     @State private var isShowingChat = false
     @State private var isShowingLayers = false
@@ -27,17 +32,27 @@ struct MapScreen: View {
         ZStack {
             // Redrawn regularly so that old positions fade by themselves
             TimelineView(.periodic(from: .now, by: 15)) { timeline in
-                GroupMapView(
+                let map = GroupMapView(
                     base: base,
                     overlays: overlays,
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
                     points: shared.points.map { ($0, shared.picture($0.icon)) },
                     ownPosition: ownPosition,
+                    camera: camera,
                     cameraMove: cameraMove,
                     now: timeline.date,
-                    selection: $selection
+                    selection: $selection,
+                    localBase: $localBase
                 )
+                if is3D {
+                    Map3DView(map: map) {
+                        is3D = false
+                        has3DFailed = true
+                    }
+                } else {
+                    map
+                }
             }
             .ignoresSafeArea()
 
@@ -45,18 +60,17 @@ struct MapScreen: View {
                 HStack(alignment: .top) {
                     statusButton
                     Spacer()
-                    VStack(spacing: 10) {
-                        mapButtons
-                        chatButton
-                    }
+                    SOSButton()  // also once an SOS is sent, for the position and 112
                 }
                 notices
                 Spacer()
+                if base == MapLayers.osm.id || (is3D && base == MapLayers.topo.id) { OpenStreetMapCredit() }
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
                 }
                 SOSPanel()
+                mapButtons
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -66,7 +80,8 @@ struct MapScreen: View {
         .sheet(isPresented: $isShowingChat) { ChatView() }
         .sheet(isPresented: $isShowingLayers) {
             LayersSheet(
-                base: $base, slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
+                base: Binding(get: { base }, set: { pickedBase = $0 }),
+                slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
             ) { area in
                 cameraMove = CameraMove(points: area.corners)
             }
@@ -79,6 +94,8 @@ struct MapScreen: View {
     }
 
     // MARK: - State
+
+    private var base: String { pickedBase.isEmpty ? localBase : pickedBase }
 
     private var overlays: Set<String> {
         var shown: Set<String> = []
@@ -122,42 +139,47 @@ struct MapScreen: View {
         .accessibilityIdentifier("status")
     }
 
+    /// Along the bottom, within reach of the thumb that holds the phone
     private var mapButtons: some View {
-        VStack(spacing: 0) {
-            mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
-            Divider()
-            mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
-            Divider()
-            mapButton("location", "Show my position") {
+        HStack(spacing: 0) {
+            mapButton("bubble.left.and.bubble.right", "Chat", "Chat") { isShowingChat = true }
+                .overlay(alignment: .top) {
+                    if shared.unreadCount > 0 {
+                        Text("\(shared.unreadCount)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.red, in: Capsule())
+                            .offset(x: 16, y: 4)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("\(shared.unreadCount) unread")
+                    }
+                }
+            mapButton("location", "Me", "Show my position") {
                 if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
             }
-            Divider()
-            mapButton("person.2", "Show everyone", action: showEveryone)
-        }
-        .frame(width: 48)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var chatButton: some View {
-        mapButton("bubble.left.and.bubble.right", "Chat") { isShowingChat = true }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .topTrailing) {
-                if shared.unreadCount > 0 {
-                    Text("\(shared.unreadCount)")
-                        .font(.caption.bold())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.red, in: Capsule())
-                        .offset(x: 6, y: -6)
-                        .accessibilityLabel("\(shared.unreadCount) unread")
-                }
+            mapButton("person.2", "Group", "Show everyone", action: showEveryone)
+            mapButton("square.3.layers.3d", "Layers", "Map layers") { isShowingLayers = true }
+            mapButton(is3D ? "map" : "mountain.2", is3D ? "2D" : "3D", is3D ? "Show flat map" : "Show in 3D") {
+                is3D.toggle()
+                has3DFailed = false
             }
+            mapButton("cloud.snow", "Weather", "Weather and avalanche") { isShowingConditions = true }
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func mapButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func mapButton(
+        _ icon: String, _ word: String, _ label: String, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18)).frame(width: 48, height: 48)
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 20)).frame(height: 24)
+                Text(word).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
         .accessibilityLabel(label)
@@ -170,8 +192,11 @@ struct MapScreen: View {
                 selection = .person(alert.id)
                 if let coordinate = alert.coordinate { cameraMove = CameraMove(points: [coordinate]) }
             } label: {
-                notice("SOS from \(alert.callsign). Tap to see where.", on: .red)
+                notice("SOS from \(alert.callsign) at \(alert.sentAt). Tap to see where.", on: .red)
             }
+        }
+        if has3DFailed {
+            Button { has3DFailed = false } label: { notice("The 3D map stopped, so this is the flat one.", on: .orange) }
         }
         if let error = deepLinkHandler.enrollmentError {
             notice(error, on: .orange)
@@ -189,6 +214,19 @@ struct MapScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(colour, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// OpenStreetMap's terms want this in view, not only behind the map's (i) button
+private struct OpenStreetMapCredit: View {
+    var body: some View {
+        Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+            .font(.caption2)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.regularMaterial, in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

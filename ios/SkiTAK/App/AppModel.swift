@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(sos), forKey: Self.sosKey) }
     }
 
+    private var keepsPositionFresh = false
     private static let sosKey = "skitak.sos"
     private let defaults: UserDefaults
     private var subscriptions = Set<AnyCancellable>()
@@ -65,10 +66,25 @@ final class AppModel: ObservableObject {
                 shared?.receive(xml)
             }
             .store(in: &subscriptions)
-        group.onSOS = { sos in
+        group.onSOS = { [weak cot, weak group] sos in
+            cot?.catchUp()  // the answer says whether this phone may clear it
+            // After a time without signal, one that was cleared since is followed at once by its cancelling
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard group?.alerts[sos.id] != nil else { return }
+                NotificationManager.show(
+                    title: "SOS from \(sos.callsign)",
+                    body: "Sent at \(sos.sentAt). Open SkiTAK to see where they are."
+                )
+            }
+        }
+
+        group.onOwnSOSCleared = { [weak self] time in
+            // Not if it was an earlier one that was cleared
+            guard let self, case .sent(let sent) = self.sos, time > sent else { return }
+            self.sos = .idle
             NotificationManager.show(
-                title: "SOS from \(sos.callsign)",
-                body: "Open SkiTAK to see where they are."
+                title: "Your SOS was cleared",
+                body: "Your group was told that you are OK. If you still need help, send another."
             )
         }
 
@@ -113,8 +129,9 @@ final class AppModel: ObservableObject {
         cot.$isUrgentQueued
             .removeDuplicates()
             .dropFirst()
-            // Leave time for the last event to reach the server
-            .delay(for: .seconds(5), scheduler: DispatchQueue.main)
+            // Leave time for the last event to reach the server. `delay` would let
+            // an earlier one's time running out cut off an event sent just now.
+            .debounce(for: .seconds(5), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.stopIfPaused() }
             .store(in: &subscriptions)
     }
@@ -140,10 +157,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// For "Get help", which shows where you are even while paused. Nothing is sent.
+    func keepPositionFresh(_ on: Bool) {
+        keepsPositionFresh = on
+        if on {
+            location.startTracking()
+        } else {
+            stopIfPaused()
+        }
+    }
+
     /// While paused, only an SOS, its cancelling, or something shared keeps anything running
     private func stopIfPaused() {
         guard !isSharing, sos != .waitingForFix else { return }
-        location.stopTracking()
+        if !keepsPositionFresh { location.stopTracking() }
         if !cot.isUrgentQueued { cot.disconnect() }
     }
 
@@ -204,5 +231,10 @@ final class AppModel: ObservableObject {
         } else {
             stopIfPaused()
         }
+    }
+
+    /// Someone else's, once they are known to be OK. It goes when the server agrees.
+    func clearSOS(_ id: String) {
+        cot.share(CoTBuilder.clearSOSEvent(id: id))
     }
 }

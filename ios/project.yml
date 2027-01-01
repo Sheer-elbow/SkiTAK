@@ -25,6 +25,14 @@ targets:
       - path: SkiTAK
         excludes:
           - "Info.plist"
+          - "Resources/map3d"
+      # The 3D map's page, and the heights it shares with the website
+      - path: SkiTAK/Resources/map3d
+        type: folder
+        buildPhase: resources
+      - path: ../dashboard/public/heights
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: MapLibre
         product: MapLibre
@@ -36,6 +44,7 @@ targets:
         MARKETING_VERSION: 0.3.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: false
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   SkiTAKTests:
     type: bundle.unit-test

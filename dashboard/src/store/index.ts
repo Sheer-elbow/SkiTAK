@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Geofence, PlannedRoute } from '@/api'
-import type { Client, EmergencyAlert, POI, SavedTeam, Session } from '@/types'
+import type { Client, GeofenceAlert, SavedTeam, Session } from '@/types'
 
 type AuthStatus = 'checking' | 'authenticated' | 'anonymous'
 
@@ -37,19 +37,14 @@ interface AppState {
   upsertClient: (client: Omit<Client, 'teamName' | 'teamColor'>) => void
   markStaleClients: () => void
 
-  // Emergency alerts (b-a-o-* CoT)
-  alerts: EmergencyAlert[]
-  upsertAlert: (alert: EmergencyAlert) => void
+  // People outside a keep-in zone, or inside a keep-out one
+  alerts: GeofenceAlert[]
+  upsertAlert: (alert: GeofenceAlert) => void
   dismissAlert: (uid: string) => void
 
   // A point being added to share: waiting for a click on the map, then where it was
   newPoint: 'choosing' | { lat: number; lon: number } | null
   setNewPoint: (point: AppState['newPoint']) => void
-
-  // POIs
-  pois: POI[]
-  addPoi: (poi: POI) => void
-  removePoi: (id: string) => void
 
   // UI state
   selectedUid: string | null
@@ -144,11 +139,6 @@ export const useStore = create<AppState>((set) => ({
 
   newPoint: null,
   setNewPoint: (newPoint) => set({ newPoint }),
-
-  pois: [],
-  addPoi: (poi) => set((state) => ({ pois: [...state.pois, poi] })),
-  removePoi: (id) =>
-    set((state) => ({ pois: state.pois.filter((p) => p.id !== id) })),
 
   selectedUid: null,
   selectClient: (uid) => set({ selectedUid: uid }),

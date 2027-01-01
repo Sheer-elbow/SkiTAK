@@ -32,7 +32,8 @@ final class LocationManager: NSObject, ObservableObject {
     func startTracking() {
         wantsTracking = true
         if manager.authorizationStatus == .notDetermined {
-            manager.requestAlwaysAuthorization()
+            // Enough for the locked screen too: see startIfAllowed
+            manager.requestWhenInUseAuthorization()
         } else {
             startIfAllowed()
         }

@@ -9,27 +9,40 @@ import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
-  DEFAULT_BASE_LAYER,
   DEFAULT_OVERLAYS,
+  GROUND,
   OVERLAYS,
+  RELIEF,
   SLOPE_LEGEND,
   baseLayerId,
   buildStyle,
+  defaultBaseLayer,
   overlayLayerId,
+  setLayerVisible,
+  showBaseLayer,
+  withoutRedBrown,
   type BaseLayer,
   type Overlay,
 } from './mapLayers'
+
+const UK = { lat: 54, lng: -2 }
+// Markers must still be easy to see when a mountain is in the way
+const BEHIND_A_HILL = '0.6'
 
 export function LiveMap() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<Record<string, maplibregl.Marker>>({})
-  const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
+  const [localLayer, setLocalLayer] = useState(defaultBaseLayer(UK)) // follows the map
+  const [pickedLayer, setPickedLayer] = useState<BaseLayer>()
+  const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const [is3D, setIs3D] = useState(false)
+  const is3DRef = useRef(is3D)
+  is3DRef.current = is3D
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
-  const pois = useStore((s) => s.pois)
   const selectedUid = useStore((s) => s.selectedUid)
   const selectClient = useStore((s) => s.selectClient)
   const plannedRoute = useStore((s) => s.plannedRoute)
@@ -39,7 +52,7 @@ export function LiveMap() {
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
   const newPoint = useStore((s) => s.newPoint)
-  const shared = useShared().data?.items
+  const { items: shared, sos } = useShared().data ?? {}
   const { mutate: removePoint } = useSharedChange(sharedApi.removePoint)
   const drawingFence = useStore((s) => s.drawingFence)
   const drawingRef = useRef(drawingFence)
@@ -52,8 +65,10 @@ export function LiveMap() {
     map.current = new maplibregl.Map({
       container: mapContainer.current,
       style: buildStyle(activeLayer, overlays),
-      center: [-2.0, 54.0],   // centre on UK by default
+      center: UK,
       zoom: 6,
+      transformRequest: (url) => ({ url: is3DRef.current ? withoutRedBrown(url) : url }),
+      attributionControl: { compact: false }, // OpenStreetMap's credit must stay in view
     })
 
     map.current.addControl(new maplibregl.NavigationControl(), 'top-right')
@@ -63,6 +78,8 @@ export function LiveMap() {
     )
     map.current.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
+    map.current.on('move', () => setLocalLayer(defaultBaseLayer(map.current!.getCenter())))
+
     // Sources can only be added once the style has loaded, so sync the
     // overlays whenever it loads or changes.
     const syncAll = () => {
@@ -70,6 +87,8 @@ export function LiveMap() {
       syncFences(map.current!, fencesRef.current, drawingRef.current)
     }
     map.current.on('load', syncAll)
+    // One zoom for the whole view, not further-out pictures in the distance
+    map.current.on('load', (e) => e.target.setSourceTileLodParams(1, 3, baseLayerId('topo')))
     map.current.on('styledata', syncAll)
 
     // Click-to-draw: while drawing, clicks add polygon vertices
@@ -102,16 +121,26 @@ export function LiveMap() {
   useEffect(() => {
     const m = map.current
     if (!m) return
-    const setVisible = (id: string, visible: boolean) => {
-      if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
-    }
-    for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
-      setVisible(baseLayerId(id), id === activeLayer)
-    }
+    showBaseLayer(m, activeLayer)
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
-      setVisible(overlayLayerId(id), overlays[id])
+      setLayerVisible(m, overlayLayerId(id), overlays[id])
     }
-  }, [activeLayer, overlays])
+    // Not with slope angles: shading would change their colours
+    setLayerVisible(m, RELIEF, is3D && !overlays.slopes)
+  }, [activeLayer, overlays, is3D])
+
+  // ── 3D ground ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const m = map.current
+    if (!m || (!is3D && !m.getTerrain())) return
+    m.setTerrain(is3D ? { source: GROUND } : null)
+    m.refreshTiles(baseLayerId('topo')) // some now come from elsewhere
+    const tilt = () => m.easeTo({ pitch: is3D ? 60 : 0 })
+    if (!is3D) return void tilt()
+    // Once the heights are here; before that, the view would be from inside the mountain
+    m.once('idle', tilt)
+    return () => void m.off('idle', tilt)
+  }, [is3D])
 
   // ── Update client markers ────────────────────────────────────────────────
   useEffect(() => {
@@ -140,7 +169,7 @@ export function LiveMap() {
         const el = createMarkerElement(client.callsign, color, isSelected, isOffline)
         el.addEventListener('click', () => selectClient(client.uid))
 
-        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: BEHIND_A_HILL })
           .setLngLat([lon, lat])
           .setPopup(
             new maplibregl.Popup({ offset: 25 }).setHTML(`
@@ -155,23 +184,24 @@ export function LiveMap() {
     })
   }, [clients, selectedUid])
 
-  // ── POI markers ──────────────────────────────────────────────────────────
+  // ── SOS markers ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!map.current) return
-    pois.forEach((poi) => {
+    const m = map.current
+    if (!m) return
+    const markers = (sos ?? []).flatMap(({ name, lat, lon }) => {
+      if (lat == null || lon == null) return []
       const el = document.createElement('div')
       el.className = 'flex items-center justify-center w-8 h-8 rounded-full text-lg shadow-lg cursor-pointer'
-      el.style.backgroundColor = poi.type === 'emergency' ? '#ef4444' : '#f59e0b'
-      el.textContent = poi.type === 'emergency' ? '🆘' : '📍'
-      el.title = poi.name
-      new maplibregl.Marker({ element: el })
-        .setLngLat([poi.location.lon, poi.location.lat])
-        .setPopup(new maplibregl.Popup().setHTML(
-          `<strong>${escapeHtml(poi.name)}</strong>${poi.description ? `<p>${escapeHtml(poi.description)}</p>` : ''}`,
-        ))
-        .addTo(map.current!)
+      el.style.backgroundColor = '#ef4444'
+      el.textContent = '🆘'
+      el.title = `SOS from ${name}`
+      return new maplibregl.Marker({ element: el, opacityWhenCovered: '1' })
+        .setLngLat([lon, lat])
+        .setPopup(new maplibregl.Popup().setText(`SOS from ${name}`))
+        .addTo(m)
     })
-  }, [pois])
+    return () => markers.forEach((marker) => marker.remove())
+  }, [sos])
 
   // ── Shared points, and the one being added ───────────────────────────────
   useEffect(() => {
@@ -196,6 +226,7 @@ export function LiveMap() {
         .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
         .addTo(m)
     })
+    pins.forEach((pin) => pin.setOpacity('1', BEHIND_A_HILL))
     return () => pins.forEach((pin) => pin.remove())
   }, [shared])
 
@@ -241,6 +272,14 @@ export function LiveMap() {
 
       {/* Layer switchers — behind a button on a phone; otherwise clear of a two-line attribution */}
       <div className="absolute z-10 top-14 sm:top-auto sm:bottom-16 left-3 right-16 sm:right-auto flex flex-col items-start gap-1 pointer-events-none">
+        <div className={layerRow}>
+          <LayerButton
+            label="3D"
+            title="Raise the mountains, around Tignes and the Milky Way. Drag with the right button, or two fingers, to look around"
+            active={is3D}
+            onClick={() => setIs3D(!is3D)}
+          />
+        </div>
         <button
           onClick={() => setShowLayers(!showLayers)}
           aria-expanded={showLayers}
@@ -275,7 +314,7 @@ export function LiveMap() {
               key={key}
               label={BASE_LAYERS[key].label}
               active={activeLayer === key}
-              onClick={() => setActiveLayer(key)}
+              onClick={() => setPickedLayer(key)}
             />
           ))}
         </div>

@@ -7,6 +7,8 @@ What it does today:
 
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
+- **3D**: a button raises the mountains around Tignes and the Milky Way. The
+  heights are in the app, so only the map pictures need a signal
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
@@ -22,6 +24,8 @@ What it does today:
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
 - **SOS** to the group, with a clear "not sent yet" state and a cancel button
+- **Get help**, behind the SOS button: call 112, and your position and height to read out, without signal
+- **Clear someone's SOS** for everyone once they are OK: for instructors of their teams and admins (needs the matching server)
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
 Maps, heights and other people's positions need a signal for now. The last
@@ -65,6 +69,21 @@ pasting the link works with older servers too.
 With a free Apple ID, Xcode has to reinstall the app every 7 days. To update it,
 run `git pull` and `xcodegen generate` in `SkiTAK/ios`, then choose your Team again.
 
+## Send it to TestFlight
+
+Needs a paid Apple developer account, and Xcode 26 or later. Apple doesn't review
+builds for internal testers (people added to your App Store Connect account).
+
+1. In Xcode, choose your paid Team, and **Any iOS Device** at the top of the window.
+2. Choose **Product > Archive**, then **Distribute App > TestFlight Internal Only**.
+   The first time, Xcode offers to create the app in App Store Connect. Each
+   upload needs a higher build number (`CURRENT_PROJECT_VERSION` in `project.yml`).
+3. In [App Store Connect](https://appstoreconnect.apple.com/apps), open the app's
+   **TestFlight** tab, make an internal group and add the build and the people.
+
+`PrivacyInfo.xcprivacy` tells Apple what the app sends and why. Keep it in step
+with what `CoTBuilder` puts in its events.
+
 ## How it fits together
 
 | Part | Job |
@@ -84,6 +103,14 @@ which Xcode downloads the first time you open the project. Its layers match the
 web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
 together. Heights come straight from IGN, France's mapping agency, and from
 Regione Piemonte for Italy, with no key.
+
+MapLibre Native can't draw 3D ground on iPhones yet. `Map/Map3DView` shows
+MapLibre's web version instead, from files in `Resources/map3d`: `maplibre-gl.js`
+and `.css` are copied from the version the dashboard uses, so copy them again when
+that is updated. The page can reach only the map services and its own files. When
+an iPhone release has 3D ground, both can go. The heights are in
+`dashboard/public/heights`, shared with the website and made by
+`ios/tools/map-heights.py`. Outside them, the ground is flat.
 
 The avalanche bulletin comes straight from AINEVA, Italy's avalanche service, and
 forecasts from Open-Meteo, which is free for non-commercial use. Neither needs a
@@ -126,6 +153,7 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
   collected when it next connects.
 - iTAK and TAK Aware can't choose a team: what they send to All Chat Rooms goes
   to every team the sender is in.
+- 3D uses more battery than the flat map, so the app always starts flat.
 - Slope is averaged over 25 m, so short steep steps can be missed.
 - The offline queue keeps the latest 500 positions, about 8 minutes of fast
   skiing. Older ones are dropped.

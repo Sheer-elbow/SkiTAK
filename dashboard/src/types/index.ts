@@ -63,15 +63,14 @@ export interface SavedTeam {
   }>
 }
 
-export interface EmergencyAlert {
+export interface GeofenceAlert {
   uid: string
   senderUid: string
   callsign: string | null
-  alertType: string           // '911' | 'geofence-exit' | 'geofence-enter' | ...
-  location: Position | null
+  alertType: 'geofence-exit' | 'geofence-enter'
+  location: Position
   startedAt: string
-  cancelled: boolean
-  geofenceName?: string
+  geofenceName: string
 }
 
 export interface Session {
@@ -102,13 +101,4 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   alpine:        'Alpine / Backcountry',
   mountain_bike: 'Mountain Biking',
   general:       'General',
-}
-
-export interface POI {
-  id: string
-  name: string
-  type: 'waypoint' | 'hazard' | 'meetpoint' | 'emergency'
-  location: Position
-  description?: string
-  createdByCallsign: string
 }

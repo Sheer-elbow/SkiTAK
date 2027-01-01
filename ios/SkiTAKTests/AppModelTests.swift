@@ -83,4 +83,14 @@ final class AppModelTests: XCTestCase {
         model.location.onFix?(fix)
         XCTAssertTrue(queue.next()?.xml.contains("BoldFox7") ?? false)
     }
+
+    func testAnSOSEndsWhenSomeoneElseClearsItButNotANewerOne() throws {
+        let sent = Date(timeIntervalSinceNow: -60)
+        defaults.set(try JSONEncoder().encode(AppModel.SOSState.sent(sent)), forKey: "skitak.sos")
+        startApp()
+        model.group.onOwnSOSCleared?(sent.addingTimeInterval(-10))
+        XCTAssertEqual(model.sos, .sent(sent))
+        model.group.onOwnSOSCleared?(sent.addingTimeInterval(10))
+        XCTAssertEqual(model.sos, .idle)
+    }
 }

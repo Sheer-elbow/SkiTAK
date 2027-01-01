@@ -33,6 +33,9 @@ final class GroupStore: ObservableObject {
         let longitude: Double?
         let time: Date
 
+        /// It can arrive much later, to a phone that had no signal
+        var sentAt: String { time.formatted(date: .omitted, time: .shortened) }
+
         var coordinate: CLLocationCoordinate2D? {
             guard let latitude, let longitude else { return nil }
             return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -42,8 +45,14 @@ final class GroupStore: ObservableObject {
     @Published private(set) var people: [String: Person] = [:]
     @Published private(set) var alerts: [String: SOS] = [:]
 
+    /// The SOSs that the server lets this phone clear for everyone
+    @Published private(set) var clearable: Set<String> = []
+
     /// Called once for each new SOS from someone else
     var onSOS: ((SOS) -> Void)?
+
+    /// Called with the time when someone cleared this phone's own SOS
+    var onOwnSOSCleared: ((Date) -> Void)?
 
     private let ownUID: String
 
@@ -52,9 +61,16 @@ final class GroupStore: ObservableObject {
     }
 
     func receive(_ xml: String) {
-        guard let event = CoTEvent.parse(xml), event.senderUID != ownUID else { return }
+        guard let event = CoTEvent.parse(xml) else { return }
+        if event.senderUID == ownUID {
+            if event.cancelsEmergency { onOwnSOSCleared?(event.time) }
+            return
+        }
 
-        if event.type == "t-x-d-d" {  // someone's phone disconnected
+        if let open = event.openSOS {  // any other was cleared while out of signal
+            alerts = alerts.filter { open[$0.key] != nil }
+            clearable = Set(open.filter { $0.value }.keys)
+        } else if event.type == "t-x-d-d" {  // someone's phone disconnected
             for uid in event.linkedUIDs { people[uid]?.stale = .distantPast }
         } else if event.cancelsEmergency {
             alerts[event.senderUID] = nil
@@ -95,5 +111,6 @@ final class GroupStore: ObservableObject {
     func removeAll() {
         people = [:]
         alerts = [:]
+        clearable = []
     }
 }

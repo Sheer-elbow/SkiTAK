@@ -14,19 +14,13 @@ struct ChatView: View {
     @State private var chosen: ShareStore.Recipient?
 
     var body: some View {
-        NavigationStack {
-            messages
-                .safeAreaInset(edge: .bottom) { composer }
-                .navigationTitle("Chat")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                }
-        }
-        .onAppear { cotClient.catchUp() }  // in case the teams have changed
-        // Left open in a pocket, it must still notify
-        .onChange(of: scenePhase, initial: true) { shared.isShowingChat = scenePhase == .active }
-        .onDisappear { shared.isShowingChat = false }
+        messages
+            .safeAreaInset(edge: .top) { header }
+            .safeAreaInset(edge: .bottom) { composer }
+            .onAppear { cotClient.catchUp() }  // in case the teams have changed
+            // Left open in a pocket, it must still notify
+            .onChange(of: scenePhase, initial: true) { shared.isShowingChat = scenePhase == .active }
+            .onDisappear { shared.isShowingChat = false }
     }
 
     private var recipient: ShareStore.Recipient? {
@@ -35,6 +29,23 @@ struct ChatView: View {
     }
 
     private var firstTeam: ShareStore.Recipient? { shared.teams.first.map { .team($0) } }
+
+    /// SOS is in the same corner as on the map, so the way back is on the other side
+    private var header: some View {
+        ZStack {
+            Text("Chat").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                Button { dismiss() } label: {
+                    Label("Map", systemImage: "chevron.left").frame(minWidth: 60, minHeight: 60, alignment: .leading)
+                }
+                Spacer()
+                SOSButton(size: 60)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
 
     // MARK: - Messages
 
