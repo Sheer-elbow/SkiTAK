@@ -63,6 +63,13 @@ jobs:
       - name: What the server received
         if: always()
         run: cp received.xml walkthrough/ && cat received.xml server.log
+      - name: 3D pictures, small, in the log (temporary)
+        if: always()
+        run: |
+          for f in walkthrough/*3d*.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "$RUNNER_TEMP/small.jpg" >/dev/null
+            echo "PICTURE $(basename "$f")"; base64 -b 4000 -i "$RUNNER_TEMP/small.jpg" | sed 's/^/B64 /'
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
