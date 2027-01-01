@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The avalanche bulletin and mountain forecast for a ski area
+/// The avalanche bulletin, measured snow and mountain forecast for a ski area
 struct ConditionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("skitak.conditions.area") private var areaName = SkiArea.all[0].name
 
     @State private var bulletin: Result<Feed<Bulletin>, Error>?
+    @State private var snow: [SnowStation: SnowReading]?
     @State private var forecast: Result<Feed<Forecast>, Error>?
 
     private var area: SkiArea { SkiArea.all.first { $0.name == areaName } ?? SkiArea.all[0] }
@@ -18,6 +19,7 @@ struct ConditionsSheet: View {
                 }
                 .pickerStyle(.segmented)
                 BulletinSection(area: area, result: bulletin)
+                SnowSection(area: area, readings: snow)
                 ForecastSections(point: area.forecastPoint, result: forecast)
             }
             .task(id: area) { await load(area) }
@@ -31,7 +33,9 @@ struct ConditionsSheet: View {
 
     private func load(_ area: SkiArea) async {
         bulletin = nil
+        snow = nil
         forecast = nil
+        async let depths = SnowReading.load(area.snowStations)
         async let weather = attempt { try await Feed.load(
             Forecast.url(for: area.forecastPoint), keepAs: "forecast-\(area.south).json", parse: Forecast.parse
         ) }
@@ -43,6 +47,8 @@ struct ConditionsSheet: View {
         }
         let loaded = await weather
         if !Task.isCancelled { forecast = loaded }
+        let measured = await depths
+        if !Task.isCancelled { snow = measured }
     }
 }
 
@@ -161,6 +167,55 @@ private struct BulletinSection: View {
     }
 }
 
+// MARK: - Snow
+
+private struct SnowSection: View {
+    let area: SkiArea
+    /// Nil while they load
+    let readings: [SnowStation: SnowReading]?
+
+    var body: some View {
+        Section {
+            if let readings {
+                ForEach(area.snowStations) { row($0, readings[$0]) }
+            } else {
+                HStack(spacing: 8) { ProgressView(); Text("Getting the readings…") }
+            }
+        } header: {
+            Text("Snow on the ground, measured")
+        } footer: {
+            Text("Each is measured at one spot, and depth varies a lot nearby. It doesn't tell you the avalanche danger. "
+                + (area.italianRegion == nil
+                    ? "Source: Météo-France. Readings appear the day after."
+                    : "Source: Arpa Piemonte - www.arpa.piemonte.it, automatic and not yet checked. "
+                        + "Montgenèvre: Météo-France, the day after."))
+        }
+    }
+
+    private func row(_ station: SnowStation, _ reading: SnowReading?) -> some View {
+        let time = Date.FormatStyle(date: .omitted, time: .shortened).weekday(.abbreviated).day().month(.abbreviated)
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(station.name), \(station.height.formatted()) m")
+                Text(reading.map { $0.time.formatted(time) } ?? "No recent reading")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let reading {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(reading.depth) cm").font(.headline)
+                    if let new = reading.new {
+                        Text("\(new) cm new").font(.footnote).foregroundStyle(.secondary)
+                    } else if let before = reading.dayBefore {
+                        Text("\(before) cm a day before").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Weather
 
 private struct ForecastSections: View {
@@ -176,8 +231,13 @@ private struct ForecastSections: View {
                 Text("Couldn't get the forecast. This needs a signal.").foregroundStyle(.orange)
             case .success(let feed)?:
                 if let savedAt = feed.savedAt { SavedNote(date: savedAt) }
+                // A kept copy can cover one day but not three
+                let expected = [(24, "24 hours"), (72, "3 days")].compactMap { hours, name in
+                    feed.content.snow(inNext: hours, from: Date()).map { "\(centimetres($0)) in \(name)" }
+                }
+                if !expected.isEmpty { LabeledContent("New snow forecast", value: expected.joined(separator: "\n")) }
                 // A kept copy can start in the past
-                table(feed.content.steps.filter { $0.time > Date().addingTimeInterval(-3 * 3600) },
+                table(feed.content.steps(inNext: 48, from: Date()),
                       time: .dateTime.weekday(.abbreviated).hour(), in: feed.content.timeZone)
             }
         } header: {
@@ -202,8 +262,9 @@ private struct ForecastSections: View {
                 Text("").gridColumnAlignment(.leading)
                 Text("")
                 Text("°C")
-                Text("Gusts\nkm/h")
-                Text("Snow\ncm")
+                // Without this the list cuts them to one line, and hides the units
+                Text("Gusts\nkm/h").fixedSize()
+                Text("Snow\ncm").fixedSize()
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -215,7 +276,7 @@ private struct ForecastSections: View {
                     Image(systemName: weather.symbol).accessibilityLabel(weather.name)
                     Text([step.lowest, step.temperature].compactMap { $0 }.map(whole).joined(separator: " to "))
                     Text(step.gust.map(whole) ?? "–")
-                    Text(step.snow.map { $0 > 0 && $0 < 1 ? "<1" : whole($0) } ?? "–")
+                    Text(step.snow.map(snowDepth) ?? "–")
                 }
             }
         }
@@ -223,6 +284,10 @@ private struct ForecastSections: View {
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("forecast")
     }
+
+    private func snowDepth(_ value: Double) -> String { value > 0 && value < 1 ? "<1" : whole(value) }
+
+    private func centimetres(_ value: Double) -> String { snowDepth(value) + " cm" }
 
     private func whole(_ value: Double) -> String {
         // Adding 0 turns "-0" into "0"

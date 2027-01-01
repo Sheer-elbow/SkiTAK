@@ -17,7 +17,9 @@ What it does today:
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
   its dates. For Tignes and Val d'Isère it links to Météo-France for now
-- **Mountain forecast** for each ski area and any point you tap, at that height
+- **Measured snow depth** from official stations in each ski area, with the time of
+  each reading
+- **Mountain forecast**, with the new snow expected, for each ski area and any point you tap, at that height
 - **Joins from an invite link**, tapped or pasted, and stores its own certificate in the Keychain
 - **Shares position**, including with the screen locked, and can be paused
 - **Queues without signal**: positions, messages and SOS are saved and sent on reconnecting, with their original times
@@ -27,7 +29,7 @@ What it does today:
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
 Maps, heights and other people's positions need a signal for now. The last
-bulletin and forecast for each ski area are kept. Saved map areas, push-to-talk
+bulletin, snow readings and forecast for each ski area are kept. Saved map areas, push-to-talk
 and alerts pushed from the server are not built yet.
 
 ## Put it on your iPhone
@@ -113,6 +115,10 @@ an iPhone release has 3D ground, both can go. The heights are in
 The avalanche bulletin comes straight from AINEVA, Italy's avalanche service, and
 forecasts from Open-Meteo, which is free for non-commercial use. Neither needs a
 key. Météo-France's bulletin does, and its open archive is a day late.
+
+Snow depths are measured, not modelled: Météo-France's stations (Open Licence 2.0, one
+file a year, remade each morning) and Arpa Piemonte's (CC BY 4.0, hourly). Neither
+needs a key, and the app asks for fixed stations, so it doesn't send a position.
 
 Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
 from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard

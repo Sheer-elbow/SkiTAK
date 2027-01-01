@@ -12,7 +12,7 @@ struct ForecastPoint: Hashable, Identifiable {
 /// A mountain forecast from Open-Meteo: free for non-commercial use, no key.
 struct Forecast {
     let timeZone: TimeZone
-    /// The next 48 hours, three hours at a time
+    /// The next 72 hours, three hours at a time
     let steps: [Step]
     let days: [Step]
 
@@ -43,7 +43,7 @@ struct Forecast {
             // Not its freezing level, which contradicts its own temperatures over the Alps
             URLQueryItem(name: "hourly", value: "temperature_2m,wind_gusts_10m,snowfall,weather_code"),
             URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min,wind_gusts_10m_max,snowfall_sum,weather_code"),
-            URLQueryItem(name: "forecast_hours", value: "48"),
+            URLQueryItem(name: "forecast_hours", value: "72"),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "timeformat", value: "unixtime"),
         ]
@@ -105,6 +105,17 @@ struct Forecast {
                 )
             }
         )
+    }
+
+    /// The steps in the next so many hours, with the one under way
+    func steps(inNext hours: Int, from now: Date) -> [Step] {
+        steps.filter { $0.time > now.addingTimeInterval(-3 * 3600) && $0.time <= now.addingTimeInterval(Double(hours - 3) * 3600) }
+    }
+
+    /// New snow forecast, in cm. Nil if any of it isn't known, as in an old copy.
+    func snow(inNext hours: Int, from now: Date) -> Double? {
+        let known = steps(inNext: hours, from: now).compactMap(\.snow)
+        return known.count == hours / 3 ? known.reduce(0, +) : nil
     }
 
     /// What a WMO weather code looks like, and its name
