@@ -20,6 +20,7 @@ import {
   overlayLayerId,
   setLayerVisible,
   showBaseLayer,
+  withoutRedBrown,
   type BaseLayer,
   type Overlay,
 } from './mapLayers'
@@ -37,6 +38,8 @@ export function LiveMap() {
   const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
   const [is3D, setIs3D] = useState(false)
+  const is3DRef = useRef(is3D)
+  is3DRef.current = is3D
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
@@ -64,6 +67,7 @@ export function LiveMap() {
       style: buildStyle(activeLayer, overlays),
       center: UK,
       zoom: 6,
+      transformRequest: (url) => ({ url: is3DRef.current ? withoutRedBrown(url) : url }),
       attributionControl: { compact: false }, // OpenStreetMap's credit must stay in view
     })
 
@@ -83,8 +87,7 @@ export function LiveMap() {
       syncFences(map.current!, fencesRef.current, drawingRef.current)
     }
     map.current.on('load', syncAll)
-    // OpenTopoMap's zoomed-out pictures are deep red-brown, which in the distance
-    // looks like steep slopes. So use one zoom for the whole view
+    // One zoom for the whole view, not further-out pictures in the distance
     map.current.on('load', (e) => e.target.setSourceTileLodParams(1, 3, baseLayerId('topo')))
     map.current.on('styledata', syncAll)
 
@@ -131,6 +134,7 @@ export function LiveMap() {
     const m = map.current
     if (!m || (!is3D && !m.getTerrain())) return
     m.setTerrain(is3D ? { source: GROUND } : null)
+    m.refreshTiles(baseLayerId('topo')) // some now come from elsewhere
     const tilt = () => m.easeTo({ pitch: is3D ? 60 : 0 })
     if (!is3D) return void tilt()
     // Once the heights are here; before that, the view would be from inside the mountain

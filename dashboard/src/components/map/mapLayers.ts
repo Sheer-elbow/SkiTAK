@@ -134,6 +134,14 @@ const HEIGHTS: RasterDEMSourceSpecification = {
 export const GROUND = 'ground'
 export const RELIEF = 'relief'
 
+/**
+ * OpenTopoMap's further-out pictures are deep red-brown, which on raised ground
+ * looks like steep slopes. OpenStreetMap's are pale. The iPhone app does the
+ * same (ios/SkiTAK/Resources/map3d/map3d.js).
+ */
+export const withoutRedBrown = (url: string) =>
+  url.replace(/^https:\/\/[abc]\.tile\.opentopomap\.org\/(?=(\d|10)\/)/, 'https://tile.openstreetmap.org/')
+
 export const baseLayerId = (id: BaseLayer) => `base-${id}`
 export const overlayLayerId = (id: Overlay) => `overlay-${id}`
 
