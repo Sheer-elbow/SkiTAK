@@ -31,7 +31,7 @@ struct MapScreen: View {
                     overlays: overlays,
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
-                    points: shared.points,
+                    points: shared.points.map { ($0, shared.picture($0.icon)) },
                     ownPosition: ownPosition,
                     cameraMove: cameraMove,
                     now: timeline.date,

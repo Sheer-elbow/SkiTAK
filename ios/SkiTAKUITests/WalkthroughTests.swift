@@ -94,11 +94,16 @@ final class WalkthroughTests: XCTestCase {
         let share = app.buttons["Share this point"]
         XCTAssertTrue(share.waitForExistence(timeout: 20))
         share.tap()
-        let question = app.alerts["Share this point"]
-        XCTAssertTrue(question.waitForExistence(timeout: 20))
-        question.textFields.firstMatch.typeText("Meet here")
+        let food = app.buttons["Food"]
+        XCTAssertTrue(food.waitForExistence(timeout: 20))
+        food.tap()
+        let name = app.textFields["Name, such as Lunch"]
+        name.tap()
+        name.typeText("Meet here")
         picture("share-a-point")
-        question.buttons["Share with Family"].tap()
+        let family = app.buttons["Share with Family"]
+        if !family.isHittable { app.swipeUp() }
+        family.tap()
         pause(3)
         place.tap()  // now on the new point
         let remove = app.buttons["Remove for everyone"]

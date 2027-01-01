@@ -15,6 +15,7 @@ export function ChatPanel() {
   const setNewPoint = useStore((s) => s.setNewPoint)
   const [to, setTo] = useState<string | null>(null)
   const [text, setText] = useState('')
+  const [icon, setIcon] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
 
@@ -34,10 +35,11 @@ export function ChatPanel() {
     const words = text.trim()
     if (!words || !chosen || send.isPending) return
     send.mutate(
-      { to: chosen.id, ...(place ? { name: words, ...place } : { text: words }) },
+      { to: chosen.id, ...(place ? { name: words, ...place, icon } : { text: words }) },
       {
         onSuccess: () => {
           setText('')
+          setIcon('')
           setNewPoint(null)
         },
       },
@@ -110,7 +112,28 @@ export function ChatPanel() {
         {newPoint === 'choosing' ? (
           <p className="text-sm text-accent-amber">Click the map where the point should go.</p>
         ) : (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {place &&
+              [{ path: '', name: 'Spot' }, ...(data?.icons ?? [])].map(({ path, name }) => (
+                <button
+                  key={path}
+                  type="button"
+                  title={name}
+                  aria-label={name}
+                  aria-pressed={icon === path}
+                  onClick={() => setIcon(path)}
+                  className={clsx(
+                    'w-9 h-9 rounded-lg border flex items-center justify-center',
+                    icon === path ? 'border-accent bg-accent/30' : 'border-surface-border',
+                  )}
+                >
+                  {path ? (
+                    <img src={sharedApi.iconUrl(path)} alt="" className="w-6 h-6" />
+                  ) : (
+                    <span className="w-4 h-4 rounded-full bg-yellow-300 border-2 border-white" />
+                  )}
+                </button>
+              ))}
             <input
               ref={input}
               key={place ? 'point' : 'message'}

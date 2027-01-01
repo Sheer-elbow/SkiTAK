@@ -2,6 +2,7 @@
 # ruff: noqa: F811
 from __future__ import annotations
 
+import base64
 import json
 import re
 
@@ -11,7 +12,7 @@ from sqlalchemy import text
 from test_visibility import _ask, make_administrator, people, queue, rabbit, user_id  # noqa: F401
 from tests_support import call
 
-from skitak import sharing, teams, visibility
+from skitak import icons, sharing, teams, visibility
 from skitak.sharing import chat_event, point_event, route
 
 EVERYONE = ["Ann", "Bob", "Cat", "Ivy", "Zed", "Boss"]
@@ -263,6 +264,54 @@ def test_the_website_sends_reads_and_removes(app, session, people, rabbit):
     assert "<__forcedelete/>" in published[-1][-1]
     assert website(app, session, delete=seen["items"][0]["uid"]) == 404  # messages stay
     assert catch_up(session, "Bob")[1] == 0
+
+
+@pytest.fixture()
+def flag(session):
+    """One icon, as OTS stores them."""
+    path = icons.CHOICES[0]["path"]
+    iconset, _, file = path.split("/")
+    session.execute(text("DELETE FROM icons"))
+    session.execute(
+        text("INSERT INTO icons (iconset_uid, filename, bitmap) VALUES (:s, :f, :b)"),
+        {"s": iconset, "f": file, "b": b"a flag"},
+    )
+    session.commit()
+    yield path
+    session.execute(text("DELETE FROM icons"))
+    session.commit()
+
+
+def test_points_keep_their_icons(app, session, people, rabbit, flag):
+    rabbit.basic_publish = lambda **kw: None
+    assert website(app, session, {"to": "", "name": "Meet", "lat": 45, "lon": 7, "icon": flag}) == 201
+    assert website(app, session, {"to": "", "name": "x", "lat": 45, "lon": 7, "icon": "a/b/c.png"}) == 400
+    for kind, detail in [
+        ("a-u-G", f'<usericon iconsetpath="{flag}"/>'),
+        ("a-h-G", '<usericon iconsetpath="COT_MAPPING_2525B/a-h/a-h-G"/>'),
+        ("a-n-A", ""),
+        ("b-m-p-s-m", '<color argb="-65536"/><usericon iconsetpath="COT_MAPPING_SPOTMAP/b-m-p-s-m/-65536"/>'),
+        ("b-m-p-w", '<color argb="x"/>'),
+    ]:
+        send(session, "Ann", f'<event uid="{kind}" type="{kind}"><point lat="45" lon="7"/><detail>{detail}</detail></event>')
+    seen = website(app, session)
+    assert [(i["icon"], i["color"]) for i in seen["items"]] == [
+        (flag, "#ffffff"), (flag, "#f59e0b"), ("COT_MAPPING_2525B/a-h", "#f59e0b"),
+        ("COT_MAPPING_2525B/a-n", "#f59e0b"), (None, "#ff0000"), (None, "#f59e0b"),
+    ]
+    assert seen["icons"] == icons.CHOICES
+
+
+def test_a_phone_can_ask_for_pictures(session, people, flag):
+    asked = [flag, "COT_MAPPING_2525B/a-k", "COT_MAPPING_2525B/../../schema", "nope/x/y.png", "short", ""]
+    request = f'<event uid="x" type="t-x-skitak">{"".join(f"<icon path={p!r}/>" for p in asked)}</event>'
+    (answer,) = route(session, user_id(session, "Ann"), "Ann-uid", BeautifulSoup(request, "xml").event)
+    assert answer.keys == [queue(session, "Ann")]
+    got = {i["path"]: base64.b64decode(i["png"]) for i in BeautifulSoup(answer.cot, "xml").find_all("icon")}
+    assert got.keys() == set(asked)
+    assert got[flag] == b"a flag"
+    assert got["nope/x/y.png"] == got[""] == icons.picture(session, "COT_MAPPING_2525B/a-u")
+    assert all(png.startswith(b"\x89PNG") for path, png in got.items() if path != flag)
 
 
 @pytest.mark.parametrize("body, status", [

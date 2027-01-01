@@ -28,7 +28,18 @@ struct CoTEvent {
     /// From the server's answer to `CoTBuilder.catchUpEvent`
     var teams: [ShareStore.Team] = []
     var itemUIDs: Set<String> = []
+    var iconChoices: [ShareStore.Icon] = []
+    var pictures: [String: Data] = [:]
+    private var usericon = ""
+    /// A spot marker's colour, as TAK sends it: a signed 32-bit number
+    var argb: Int?
     private var isDevice = false
+
+    /// Where a marker's picture is, or nil for a spot. server/skitak/icons.py does the same.
+    var icon: String? {
+        if usericon.lowercased().hasSuffix(".png") { return usericon }
+        return type.hasPrefix("a-") ? "COT_MAPPING_2525B/\(type.prefix(3))" : nil
+    }
 
     /// A marker, as opposed to someone's phone or a pointer that keeps moving
     var isPlace: Bool {
@@ -145,6 +156,18 @@ struct CoTEvent {
                 if let id = attributes["id"], let name = attributes["name"] {
                     event.teams.append(ShareStore.Team(id: id, name: name))
                 }
+            case "choice":
+                if let path = attributes["path"], let name = attributes["name"] {
+                    event.iconChoices.append(ShareStore.Icon(path: path, name: name))
+                }
+            case "icon":
+                if let path = attributes["path"], let png = attributes["png"] {
+                    event.pictures[path] = Data(base64Encoded: png)
+                }
+            case "usericon":
+                event.usericon = attributes["iconsetpath"] ?? ""
+            case "color":
+                event.argb = attributes["argb"].flatMap { Int($0) }
             case "item":
                 if let uid = attributes["uid"] { event.itemUIDs.insert(uid) }
             default:
