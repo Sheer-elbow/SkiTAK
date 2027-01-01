@@ -9,7 +9,6 @@ import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
-  DEFAULT_BASE_LAYER,
   DEFAULT_OVERLAYS,
   GROUND,
   OVERLAYS,
@@ -17,11 +16,15 @@ import {
   SLOPE_LEGEND,
   baseLayerId,
   buildStyle,
+  defaultBaseLayer,
   overlayLayerId,
+  setLayerVisible,
+  showBaseLayer,
   type BaseLayer,
   type Overlay,
 } from './mapLayers'
 
+const UK = { lat: 54, lng: -2 }
 // Markers must still be easy to see when a mountain is in the way
 const BEHIND_A_HILL = '0.6'
 
@@ -29,7 +32,9 @@ export function LiveMap() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<Record<string, maplibregl.Marker>>({})
-  const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
+  const [localLayer, setLocalLayer] = useState(defaultBaseLayer(UK)) // follows the map
+  const [pickedLayer, setPickedLayer] = useState<BaseLayer>()
+  const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
   const [is3D, setIs3D] = useState(false)
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
@@ -57,8 +62,9 @@ export function LiveMap() {
     map.current = new maplibregl.Map({
       container: mapContainer.current,
       style: buildStyle(activeLayer, overlays),
-      center: [-2.0, 54.0],   // centre on UK by default
+      center: UK,
       zoom: 6,
+      attributionControl: { compact: false }, // OpenStreetMap's credit must stay in view
     })
 
     map.current.addControl(new maplibregl.NavigationControl(), 'top-right')
@@ -67,6 +73,8 @@ export function LiveMap() {
       'top-right',
     )
     map.current.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
+
+    map.current.on('move', () => setLocalLayer(defaultBaseLayer(map.current!.getCenter())))
 
     // Sources can only be added once the style has loaded, so sync the
     // overlays whenever it loads or changes.
@@ -110,17 +118,12 @@ export function LiveMap() {
   useEffect(() => {
     const m = map.current
     if (!m) return
-    const setVisible = (id: string, visible: boolean) => {
-      if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
-    }
-    for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
-      setVisible(baseLayerId(id), id === activeLayer)
-    }
+    showBaseLayer(m, activeLayer)
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
-      setVisible(overlayLayerId(id), overlays[id])
+      setLayerVisible(m, overlayLayerId(id), overlays[id])
     }
     // Not with slope angles: shading would change their colours
-    setVisible(RELIEF, is3D && !overlays.slopes)
+    setLayerVisible(m, RELIEF, is3D && !overlays.slopes)
   }, [activeLayer, overlays, is3D])
 
   // ── 3D ground ────────────────────────────────────────────────────────────
@@ -307,7 +310,7 @@ export function LiveMap() {
               key={key}
               label={BASE_LAYERS[key].label}
               active={activeLayer === key}
-              onClick={() => setActiveLayer(key)}
+              onClick={() => setPickedLayer(key)}
             />
           ))}
         </div>

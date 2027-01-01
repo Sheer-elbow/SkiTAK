@@ -13,6 +13,18 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(layers.count, (style["sources"] as? [String: Any])?.count)
     }
 
+    func testOpensOnOpenStreetMapInTheUKOnly() {
+        func base(_ latitude: Double, _ longitude: Double) -> String {
+            MapLayers.defaultBase(at: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)).id
+        }
+        XCTAssertEqual(base(51.5, -0.1), "osm")     // London
+        XCTAssertEqual(base(57.1, -3.7), "osm")     // the Cairngorms
+        XCTAssertEqual(base(54.6, -5.9), "osm")     // Belfast
+        XCTAssertEqual(base(45.455, 6.925), "topo") // Tignes
+        XCTAssertEqual(base(44.96, 6.88), "topo")   // Sestriere
+        XCTAssertEqual(base(48.86, 2.35), "topo")   // Paris
+    }
+
     func testItalianSlopesAreInTheApp() throws {
         XCTAssertNotNil(Bundle.main.url(forResource: "via-lattea-slopes", withExtension: "mbtiles"))
         XCTAssertTrue(MapLayers.styleJSON(base: "topo", overlays: []).contains("mbtiles:"))

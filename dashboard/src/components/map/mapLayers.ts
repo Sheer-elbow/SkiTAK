@@ -1,9 +1,15 @@
-import type { RasterDEMSourceSpecification, StyleSpecification } from 'maplibre-gl'
+import type { Map as MapLibreMap, RasterDEMSourceSpecification, StyleSpecification } from 'maplibre-gl'
 
-export type BaseLayer = 'topo' | 'ign' | 'os-outdoor' | 'satellite'
+export type BaseLayer = 'topo' | 'osm' | 'ign' | 'os-outdoor' | 'satellite'
 export type Overlay = 'slopes' | 'routes' | 'pistes'
 
-export const DEFAULT_BASE_LAYER: BaseLayer = 'topo'
+/**
+ * The base layer for the place the map is looking at, until someone picks one:
+ * OpenStreetMap in a rough box around the UK and Ireland, OpenTopoMap elsewhere.
+ * The iPhone app has the same rule (ios/SkiTAK/Map/MapLayers.swift).
+ */
+export const defaultBaseLayer = ({ lat, lng }: { lat: number; lng: number }): BaseLayer =>
+  lat > 49.8 && lat < 61 && lng > -11 && lng < 1.8 ? 'osm' : 'topo'
 
 interface RasterLayer {
   label: string
@@ -25,7 +31,7 @@ const ignTiles = (layer: string) => [
 const IGN_ATTRIBUTION = '© <a href="https://cartes.gouv.fr">IGN</a>'
 
 export const BASE_LAYERS: Record<BaseLayer, RasterLayer> = {
-  // Default: worldwide, and needs no API key
+  // Worldwide, and needs no API key
   'topo': {
     label: 'OpenTopo',
     tiles: [
@@ -37,6 +43,14 @@ export const BASE_LAYERS: Record<BaseLayer, RasterLayer> = {
     attribution:
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM, ' +
       '<a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  },
+  // Their terms (operations.osmfoundation.org/policies/tiles): this exact address,
+  // the credit always in view, and no bulk or offline downloads
+  'osm': {
+    label: 'OpenStreetMap',
+    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    maxzoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   },
   'ign': {
     label: 'IGN France',
@@ -123,13 +137,23 @@ export const RELIEF = 'relief'
 export const baseLayerId = (id: BaseLayer) => `base-${id}`
 export const overlayLayerId = (id: Overlay) => `overlay-${id}`
 
+export function setLayerVisible(map: MapLibreMap, id: string, visible: boolean) {
+  if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+}
+
+export function showBaseLayer(map: MapLibreMap, base: BaseLayer) {
+  for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
+    setLayerVisible(map, baseLayerId(id), id === base)
+  }
+}
+
 /**
  * One style holding every base layer and overlay. Switching layers
  * only changes visibility, so tracks, fences and markers stay in place.
  * MapLibre doesn't request tiles for hidden layers.
  */
 export function buildStyle(
-  base: BaseLayer = DEFAULT_BASE_LAYER,
+  base: BaseLayer,
   overlays: Record<Overlay, boolean> = DEFAULT_OVERLAYS,
 ): StyleSpecification {
   const style: StyleSpecification = {

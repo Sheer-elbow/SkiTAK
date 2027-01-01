@@ -42,6 +42,8 @@ struct GroupMapView: UIViewRepresentable {
     let cameraMove: CameraMove?
     let now: Date
     @Binding var selection: MapSelection?
+    /// The base map that suits the place in view
+    @Binding var localBase: String
 
     func makeUIView(context: Context) -> MLNMapView {
         let map = MLNMapView(
@@ -84,6 +86,14 @@ struct GroupMapView: UIViewRepresentable {
     static let ownID = "own-position"
     static let pointID = "tapped-point"
 
+    func moved(to center: CLLocationCoordinate2D, zoom: Double) {
+        camera.center = center
+        camera.zoom = zoom
+        let base = MapLayers.defaultBase(at: center).id
+        // Later, because this can be called while SwiftUI is updating the view
+        if base != localBase { DispatchQueue.main.async { localBase = base } }
+    }
+
     func markers() -> [String: (CLLocationCoordinate2D, MarkerAppearance)] { Coordinator.markers(for: self) }
 
     // MARK: - Coordinator
@@ -112,8 +122,7 @@ struct GroupMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
-            view.camera.center = mapView.centerCoordinate
-            view.camera.zoom = mapView.zoomLevel
+            view.moved(to: mapView.centerCoordinate, zoom: mapView.zoomLevel)
         }
 
         private func showLayers(in style: MLNStyle) {

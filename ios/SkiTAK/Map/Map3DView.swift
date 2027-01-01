@@ -18,6 +18,7 @@ struct Map3DView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let settings = WKWebViewConfiguration()
+        settings.applicationNameForUserAgent = "SkiTAK"  // OpenStreetMap asks apps to say who they are
         settings.setURLSchemeHandler(Map3DFiles(), forURLScheme: Map3DFiles.scheme)
         settings.userContentController.add(context.coordinator, name: "map")
         let web = WKWebView(frame: .zero, configuration: settings)
@@ -143,8 +144,7 @@ struct Map3DView: UIViewRepresentable {
             if kind == "point" {
                 map.selection = .point(latitude: latitude, longitude: longitude)
             } else if kind == "moved", let zoom = body["zoom"] as? Double {
-                map.camera.center = place
-                map.camera.zoom = zoom
+                map.moved(to: place, zoom: zoom)
             }
         }
 

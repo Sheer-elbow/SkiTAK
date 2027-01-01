@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { ReplayTrackPoint } from '@/api'
-import { buildStyle } from '@/components/map/mapLayers'
+import { buildStyle, defaultBaseLayer, showBaseLayer } from '@/components/map/mapLayers'
 import { escapeHtml } from '@/lib/html'
 
 export interface ReplayTrack {
@@ -29,13 +29,15 @@ export function ReplayMap({
     if (!container.current || map.current) return
     map.current = new maplibregl.Map({
       container: container.current,
-      style: buildStyle(),
+      style: buildStyle('osm'),
       center: [0, 51.5],
       zoom: 12,
+      attributionControl: { compact: false }, // OpenStreetMap's credit must stay in view
     })
     map.current.addControl(new maplibregl.NavigationControl(), 'top-right')
     map.current.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
+    map.current.on('move', () => showBaseLayer(map.current!, defaultBaseLayer(map.current!.getCenter())))
     map.current.on('load', () => {
       ready.current = true
       drawTracks()

@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// The map's layers: the same sources as the web dashboard's
@@ -27,6 +28,15 @@ enum MapLayers {
         attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors, SRTM, "
             + "<a href=\"https://opentopomap.org\">OpenTopoMap</a> (CC-BY-SA)"
     )
+    // Their terms (operations.osmfoundation.org/policies/tiles): this exact
+    // address, the credit always in view, and no bulk or offline downloads
+    static let osm = MapLayer(
+        id: "osm", name: "OpenStreetMap",
+        detail: "Roads, paths and places, worldwide",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        maxZoom: 19,
+        attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"
+    )
     static let ign = MapLayer(
         id: "ign", name: "IGN",
         detail: "The French national map, with contours. Blank abroad",
@@ -39,7 +49,13 @@ enum MapLayers {
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
         maxZoom: 19, attribution: "© Esri, Maxar, Earthstar Geographics"
     )
-    static let bases = [topo, ign, satellite]
+    static let bases = [topo, osm, ign, satellite]
+
+    /// The base map for the place the map is looking at, until someone picks
+    /// one: OpenStreetMap in a rough box around the UK and Ireland
+    static func defaultBase(at place: CLLocationCoordinate2D) -> MapLayer {
+        (49.8..<61).contains(place.latitude) && (-11..<1.8).contains(place.longitude) ? osm : topo
+    }
 
     // MARK: - Overlays: drawn over any base map, bottom to top
 
