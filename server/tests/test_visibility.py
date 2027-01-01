@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pika
 import pytest
 from sqlalchemy import text
-from tests_support import add_client, add_device, call, clean_accounts
+from tests_support import add_client, add_device, add_phone, call, clean_accounts
 
 from skitak import api, teams, visibility
 from skitak.direct_messages import phone_queue, queues_to_message
@@ -158,6 +158,19 @@ def test_copying_a_phones_id_gets_none_of_its_messages(session, people):
     session.commit()
     for dest in ({"callsign": "Bob"}, {"uid": "Bob-uid"}):
         assert queues_to_message(session, user_id(session, "Ann"), [dest]) == set()
+
+
+def test_a_second_phone_gets_its_own_name_and_nobody_loses_theirs(session, people):
+    assert add_phone(session, "Ann", "Ann-new", "Ann") == "Ann (2)"
+    assert add_phone(session, "Ann", "Ann-third", "Ann") == "Ann (3)"
+    assert add_phone(session, "Ann", "Ann-new", "Ann") == "Ann (2)"  # the same when it reconnects
+    assert add_phone(session, "Ann", "Ann-uid", "Ann") == "Ann"
+    # Cat can't take it, even before Ann has a phone
+    assert add_phone(session, "Cat", "Cat-uid", "Ann") == "Ann (4)"
+    session.execute(text("DELETE FROM euds WHERE user_id = :ann"), {"ann": user_id(session, "Ann")})
+    assert add_phone(session, "Cat", "Cat-uid", "Ann") == "Ann (2)"
+    assert add_phone(session, "Ann", "Ann-uid", "Ann") == "Ann"
+    assert queues_to_message(session, user_id(session, "Bob"), [{"callsign": "Ann"}]) == {queue(session, "Ann")}
 
 
 def test_someone_can_be_in_two_teams_and_leave_one(app, session, people):

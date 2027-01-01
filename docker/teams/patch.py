@@ -42,16 +42,23 @@ class CoTController:
 
 
 def patch_handler(source):
-    """Name a phone's queue after its account, and tell it about SOSs it missed."""
+    """Name a phone's queue after its account, let one person have several phones, and
+    tell a phone about SOSs it missed."""
     source = swap(source, "class EudHandler", """import time  # noqa: E402
 
-from skitak.direct_messages import phone_queue  # noqa: E402
+from skitak.direct_messages import phone_queue, record_name  # noqa: E402
 from skitak.sos import tell_phone  # noqa: E402
 
 
 class EudHandler""")
     source = swap(source, "            self.uid = uid\n", """            self.uid = uid
             self.phone_queue = phone_queue(self.user.id if self.user else None, uid)
+""")
+    # OTS refuses a second phone with the same name, and everything it then sends
+    source = swap(source, """                if self.callsign:
+                    eud.callsign = self.callsign
+""", """                if self.callsign:
+                    eud.callsign = record_name(db.session, self.user.id if self.user else None, uid, self.callsign)
 """)
     # There is now one queue where there were two, so listen to it once
     source = swap(source, """                        self.rabbit_channel.basic_consume(

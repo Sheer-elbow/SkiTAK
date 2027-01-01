@@ -10,7 +10,7 @@ import pytest
 from bs4 import BeautifulSoup
 from sqlalchemy import text
 from test_visibility import _ask, make_administrator, people, queue, rabbit, user_id  # noqa: F401
-from tests_support import call
+from tests_support import add_phone, call
 
 from skitak import icons, sharing, teams, visibility
 from skitak.sharing import chat_event, point_event, route
@@ -153,8 +153,22 @@ def test_a_phone_cannot_pass_for_the_website(app, session, people):
     session.execute(text("UPDATE euds SET uid = :web WHERE uid = 'Bob-uid'"), {"web": web})
     session.commit()
     event = BeautifulSoup(to(chat("Ann", "Here"), uid=web), "xml").event
-    (delivery,) = route(session, user_id(session, "Ann"), "Ann-uid", event)
-    assert delivery.keys == [f"{user_id(session, 'Boss')}.{web}"]
+    deliveries = route(session, user_id(session, "Ann"), "Ann-uid", event)
+    boss = user_id(session, "Boss")  # whose own phone gets the reply too
+    assert [d.keys for d in deliveries] == [[f"{boss}.Boss-uid"], [f"{boss}.{web}"]]
+
+
+@pytest.mark.parametrize("address", [{"callsign": "Bob"}, {"uid": "Bob-uid"}, {"uid": "Bob-new"}])
+def test_a_message_reaches_all_of_a_persons_phones_as_a_chat_with_its_sender(session, people, address):
+    add_phone(session, "Bob", "Bob-new", "Bob")
+    cot = chat("Ann", "psst").replace("All Chat Rooms", address.get("uid", "Bob-uid"))
+    event = BeautifulSoup(to(cot, **address), "xml").event
+    deliveries = route(session, user_id(session, "Ann"), "Ann-uid", event)
+    bob = user_id(session, "Bob")
+    assert [d.keys for d in deliveries] == [[f"{bob}.Bob-new"], [f"{bob}.Bob-uid"]]
+    rooms = [BeautifulSoup(d.cot, "xml").find("__chat")["id"] for d in deliveries]
+    assert rooms == ["Bob-new", "Bob-uid"]
+    assert send(session, "Cat", to(chat("Cat", "no"), **address)) == set()
 
 
 def test_leaving_a_team_ends_access_to_what_was_said(app, session, people):
