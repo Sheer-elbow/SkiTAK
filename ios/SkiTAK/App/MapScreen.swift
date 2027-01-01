@@ -10,7 +10,9 @@ struct MapScreen: View {
     @EnvironmentObject var shared: ShareStore
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
-    @AppStorage("skitak.map.base") private var base = MapLayers.topo.id
+    /// Empty until someone picks a map
+    @AppStorage("skitak.map.base") private var pickedBase = ""
+    @State private var localBase = MapLayers.defaultBase(at: GroupMapView.startingPoint).id
     @AppStorage("skitak.map.slopes") private var showsSlopes = false
     @AppStorage("skitak.map.routes") private var showsRoutes = false
     @AppStorage("skitak.map.pistes") private var showsPistes = true
@@ -36,7 +38,8 @@ struct MapScreen: View {
                     ownPosition: ownPosition,
                     cameraMove: cameraMove,
                     now: timeline.date,
-                    selection: $selection
+                    selection: $selection,
+                    localBase: $localBase
                 )
             }
             .ignoresSafeArea()
@@ -49,6 +52,7 @@ struct MapScreen: View {
                 }
                 notices
                 Spacer()
+                if base == MapLayers.osm.id { OpenStreetMapCredit() }
                 if showsSlopes { SlopeLegend() }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
@@ -64,7 +68,8 @@ struct MapScreen: View {
         .sheet(isPresented: $isShowingChat) { ChatView() }
         .sheet(isPresented: $isShowingLayers) {
             LayersSheet(
-                base: $base, slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
+                base: Binding(get: { base }, set: { pickedBase = $0 }),
+                slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
             ) { area in
                 cameraMove = CameraMove(points: area.corners)
             }
@@ -77,6 +82,8 @@ struct MapScreen: View {
     }
 
     // MARK: - State
+
+    private var base: String { pickedBase.isEmpty ? localBase : pickedBase }
 
     private var overlays: Set<String> {
         var shown: Set<String> = []
@@ -188,6 +195,19 @@ struct MapScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(colour, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// OpenStreetMap's terms want this in view, not only behind the map's (i) button
+private struct OpenStreetMapCredit: View {
+    var body: some View {
+        Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+            .font(.caption2)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.regularMaterial, in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

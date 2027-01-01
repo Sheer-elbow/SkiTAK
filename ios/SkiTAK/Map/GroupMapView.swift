@@ -33,6 +33,8 @@ struct GroupMapView: UIViewRepresentable {
     let cameraMove: CameraMove?
     let now: Date
     @Binding var selection: MapSelection?
+    /// The base map that suits the place in view
+    @Binding var localBase: String
 
     func makeUIView(context: Context) -> MLNMapView {
         let map = MLNMapView(
@@ -93,6 +95,12 @@ struct GroupMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             showLayers(in: style)
+        }
+
+        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            let base = MapLayers.defaultBase(at: mapView.centerCoordinate).id
+            // Later, because this can be called while SwiftUI is updating the view
+            if base != view.localBase { DispatchQueue.main.async { self.view.localBase = base } }
         }
 
         private func showLayers(in style: MLNStyle) {
