@@ -29,7 +29,6 @@ export function LiveMap() {
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
-  const pois = useStore((s) => s.pois)
   const selectedUid = useStore((s) => s.selectedUid)
   const selectClient = useStore((s) => s.selectClient)
   const plannedRoute = useStore((s) => s.plannedRoute)
@@ -39,7 +38,7 @@ export function LiveMap() {
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
   const newPoint = useStore((s) => s.newPoint)
-  const shared = useShared().data?.items
+  const { items: shared, sos } = useShared().data ?? {}
   const { mutate: removePoint } = useSharedChange(sharedApi.removePoint)
   const drawingFence = useStore((s) => s.drawingFence)
   const drawingRef = useRef(drawingFence)
@@ -155,23 +154,24 @@ export function LiveMap() {
     })
   }, [clients, selectedUid])
 
-  // ── POI markers ──────────────────────────────────────────────────────────
+  // ── SOS markers ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!map.current) return
-    pois.forEach((poi) => {
+    const m = map.current
+    if (!m) return
+    const markers = (sos ?? []).flatMap(({ name, lat, lon }) => {
+      if (lat == null || lon == null) return []
       const el = document.createElement('div')
       el.className = 'flex items-center justify-center w-8 h-8 rounded-full text-lg shadow-lg cursor-pointer'
-      el.style.backgroundColor = poi.type === 'emergency' ? '#ef4444' : '#f59e0b'
-      el.textContent = poi.type === 'emergency' ? '🆘' : '📍'
-      el.title = poi.name
-      new maplibregl.Marker({ element: el })
-        .setLngLat([poi.location.lon, poi.location.lat])
-        .setPopup(new maplibregl.Popup().setHTML(
-          `<strong>${escapeHtml(poi.name)}</strong>${poi.description ? `<p>${escapeHtml(poi.description)}</p>` : ''}`,
-        ))
-        .addTo(map.current!)
+      el.style.backgroundColor = '#ef4444'
+      el.textContent = '🆘'
+      el.title = `SOS from ${name}`
+      return new maplibregl.Marker({ element: el })
+        .setLngLat([lon, lat])
+        .setPopup(new maplibregl.Popup().setText(`SOS from ${name}`))
+        .addTo(m)
     })
-  }, [pois])
+    return () => markers.forEach((marker) => marker.remove())
+  }, [sos])
 
   // ── Shared points, and the one being added ───────────────────────────────
   useEffect(() => {

@@ -142,6 +142,15 @@ enum CoTBuilder {
         )
     }
 
+    /// Asks the server to end someone's SOS for everyone (server/skitak/sos.py)
+    static func clearSOSEvent(id: String) -> String {
+        event(
+            uid: UUID().uuidString, type: "t-x-skitak-clear-sos", how: "h-g-i-g-o",
+            time: Date(), staleAfter: 10 * 60, point: noPoint,
+            detail: "<link uid=\"\(escape(id))\" type=\"b-a-o-can\" relation=\"p-p\"/>"
+        )
+    }
+
     /// As long as the server keeps them
     private static let shareFor: TimeInterval = 7 * 24 * 60 * 60
 

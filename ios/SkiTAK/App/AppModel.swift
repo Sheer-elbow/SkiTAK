@@ -65,10 +65,21 @@ final class AppModel: ObservableObject {
                 shared?.receive(xml)
             }
             .store(in: &subscriptions)
-        group.onSOS = { sos in
+        group.onSOS = { [weak cot] sos in
+            cot?.catchUp()  // the answer says whether this phone may clear it
             NotificationManager.show(
                 title: "SOS from \(sos.callsign)",
                 body: "Open SkiTAK to see where they are."
+            )
+        }
+
+        group.onOwnSOSCleared = { [weak self] time in
+            // Not if it was an earlier one that was cleared
+            guard let self, case .sent(let sent) = self.sos, time > sent else { return }
+            self.sos = .idle
+            NotificationManager.show(
+                title: "Your SOS was cleared",
+                body: "Your group was told that you are OK. If you still need help, send another."
             )
         }
 
@@ -204,5 +215,10 @@ final class AppModel: ObservableObject {
         } else {
             stopIfPaused()
         }
+    }
+
+    /// Someone else's, once they are known to be OK. It goes when the server agrees.
+    func clearSOS(_ id: String) {
+        cot.share(CoTBuilder.clearSOSEvent(id: id))
     }
 }
