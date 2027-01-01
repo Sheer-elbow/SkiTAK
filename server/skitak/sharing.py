@@ -15,7 +15,8 @@ first, which decides who gets it and keeps it for KEEP_DAYS:
 The last two go to people's phones and not to a group, so admins don't get them.
 
 A phone that has been out of signal asks for what it missed by sending an event
-of type SYNC. It gets the teams it can write to, then everything kept for it.
+of type SYNC. It gets the teams it can write to, then everything kept for it. If
+that event lists icons, it gets their pictures instead (see icons.py).
 
 Each item keeps its audience: the OTS groups, or the phones' queues, that it was
 sent to. Reading back uses the same groups as live delivery, so the rules in
@@ -23,6 +24,7 @@ visibility.py decide both.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import uuid
@@ -33,12 +35,12 @@ from xml.sax.saxutils import escape, quoteattr
 
 import pika
 from bs4 import BeautifulSoup
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from flask_security import current_user
 from opentakserver.extensions import db
 from sqlalchemy import text
 
-from . import sos
+from . import icons, sos
 from .access import admin_required
 from .direct_messages import PHONES, instructor_queues, phone_queue, queues_to_message
 from .visibility import EVERYONE, GROUP_PREFIX, NO_TEAM
@@ -50,6 +52,7 @@ KEEP = timedelta(days=KEEP_DAYS)
 MAX_EVENT_LENGTH = 20_000  # one huge event would be sent to every phone again and again
 MAX_TEXT_LENGTH = 250      # OTS stores 255
 MAX_NAME_LENGTH = 64
+MAX_PICTURES = 50
 SYNC = "t-x-skitak"
 REMOVE = "t-x-d-d"
 SERVER_UID = "skitak-server"
@@ -75,7 +78,11 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
     go to the sender's groups. The account comes from the phone's certificate.
     """
     if event.get("type") == SYNC:
-        return _catch_up(db_session, user_id, uid) if user_id else []
+        if user_id is None:
+            return []
+        if paths := [i.get("path", "") for i in event.find_all("icon")]:
+            return _pictures(db_session, phone_queue(user_id, uid), paths[:MAX_PICTURES])
+        return _catch_up(db_session, user_id, uid)
     if event.get("type") == sos.CLEAR:
         return sos.clear_from_phone(db_session, user_id, uid, event) if user_id else []
     if event.find("emergency") and not sos.may_pass(db_session, uid, event):
@@ -228,9 +235,20 @@ def _catch_up(db_session, user_id: int, uid: str) -> list[Delivery]:
     )
     # The points that still exist, so the phone can drop any removed meanwhile
     points = "".join(f"<item uid={quoteattr(i.uid)}/>" for i in items if i.kind == "point")
+    choices = "".join(
+        f'<choice path={quoteattr(c["path"])} name={quoteattr(c["name"])}/>' for c in icons.CHOICES
+    )
     open_sos, cleared = sos.catch_up(db_session, user_id, uid, readable)
-    answer = _event("skitak-teams", SYNC, teams + points + open_sos)
+    answer = _event("skitak-teams", SYNC, teams + points + choices + open_sos)
     return [Delivery("dms", [queue], cot, SERVER_UID) for cot in [answer, *cleared, *(i.cot for i in items)]]
+
+
+def _pictures(db_session, queue: str, paths: list[str]) -> list[Delivery]:
+    cot = _event("skitak-pictures", SYNC, "".join(
+        f'<icon path={quoteattr(path)} png="{base64.b64encode(icons.picture(db_session, path)).decode()}"/>'
+        for path in set(paths)
+    ))
+    return [Delivery("dms", [queue], cot, SERVER_UID)]
 
 
 # ── What is kept ──────────────────────────────────────────────────────────
@@ -326,12 +344,15 @@ def chat_event(uid: str, callsign: str, body: str, dest: str) -> str:
     ))
 
 
-def point_event(uid: str, callsign: str, name: str, lat: float, lon: float, dest: str) -> str:
-    """A yellow spot marker."""
-    return _event(str(uuid.uuid4()), "b-m-p-s-m", (
+def point_event(uid: str, callsign: str, name: str, lat: float, lon: float, dest: str,
+                icon: str = "") -> str:
+    """With an icon from icons.py, or a yellow spot marker."""
+    kind, argb = ("a-u-G", -1) if icon else ("b-m-p-s-m", -256)
+    return _event(str(uuid.uuid4()), kind, (
         f"<contact callsign={quoteattr(name)}/>"
         f'<link uid={quoteattr(uid)} type="a-f-G-U-C" parent_callsign={quoteattr(callsign)} relation="p-p"/>'
-        '<color argb="-256"/><usericon iconsetpath="COT_MAPPING_SPOTMAP/b-m-p-s-m/-256"/>'
+        f'<color argb="{argb}"/>'
+        f'<usericon iconsetpath={quoteattr(icon or "COT_MAPPING_SPOTMAP/b-m-p-s-m/-256")}/>'
         f"<archive/>{dest}"
     ), lat, lon)
 
@@ -371,14 +392,27 @@ def list_shared():
         else:
             contact, point = event.find("detail/contact"), event.find("point")
             item["text"] = (contact is not None and contact.get("callsign")) or "Point"
+            usericon, color = event.find("detail/usericon"), event.find("detail/color")
+            item["icon"] = icons.icon_path(
+                event.get("type"), usericon.get("iconsetpath") if usericon is not None else None
+            )
+            item["color"] = icons.spot_color(color.get("argb") if color is not None else None)
             item["lat"], item["lon"] = float(point.get("lat")), float(point.get("lon"))
         items.append(item)
     return jsonify({
         "teams": teams,
         "people": [{"id": _person_id(p.id), "name": p.name} for p in people if p.id != current_user.id],
+        "icons": icons.CHOICES,
         "items": items,
         "sos": sos.for_website(db.session),
     })
+
+
+@bp.get("/icon")
+@admin_required
+def icon():
+    png = icons.picture(db.session, request.args.get("path", ""))
+    return Response(png, mimetype="image/png", headers={"Cache-Control": "private, max-age=604800"})
 
 
 def _person_id(user_id: int) -> str:
@@ -389,7 +423,7 @@ def _person_id(user_id: int) -> str:
 @bp.post("")
 @admin_required
 def share():
-    """Send a message ({text}) or a point ({name, lat, lon}) to any of the choices above."""
+    """Send a message ({text}) or a point ({name, lat, lon, icon}) to any of the choices above."""
     body = request.get_json(force=True)
     if not isinstance(body, dict):
         return jsonify({"error": "Expected a JSON object"}), 400
@@ -408,7 +442,10 @@ def share():
         lat, lon = body.get("lat"), body.get("lon")
         if not _is_place(lat, lon):
             return jsonify({"error": "lat and lon must be a place on the map"}), 400
-        event = point_event(uid, callsign, message, float(lat), float(lon), choices[to])
+        picked = body.get("icon", "")
+        if picked and picked not in [c["path"] for c in icons.CHOICES]:
+            return jsonify({"error": "Not one of the icons"}), 400
+        event = point_event(uid, callsign, message, float(lat), float(lon), choices[to], picked)
     if not 0 < len(message) <= limit:
         return jsonify({"error": f"Must be 1-{limit} characters"}), 400
 

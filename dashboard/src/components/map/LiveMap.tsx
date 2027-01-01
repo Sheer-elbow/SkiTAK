@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { useStore } from '@/store'
 import { TEAM_COLORS } from '@/types'
 import { escapeHtml } from '@/lib/html'
-import { sharedApi } from '@/api/shared'
+import { sharedApi, type SharedItem } from '@/api/shared'
 import { useShared, useSharedChange } from '@/hooks/useShared'
 import clsx from 'clsx'
 import {
@@ -190,7 +190,7 @@ export function LiveMap() {
       remove.className = 'mt-2 text-xs text-accent-red'
       remove.addEventListener('click', () => removePoint(item.uid))
       popup.appendChild(remove)
-      return new maplibregl.Marker({ element: createPinElement(item.text), anchor: 'top' })
+      return new maplibregl.Marker({ element: createPinElement(item), anchor: 'top' })
         .setLngLat([item.lon, item.lat])
         .setOffset([0, -14])
         .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
@@ -327,13 +327,18 @@ function createMarkerElement(callsign: string, color: string, selected: boolean,
 }
 
 /** A diamond, so that it isn't taken for a person */
-function createPinElement(name: string) {
+function createPinElement({ text, icon, color = '' }: SharedItem) {
   const el = document.createElement('div')
   el.className = 'flex flex-col items-center cursor-pointer'
+  const spot = `border:3px solid ${color};background:radial-gradient(${color} 45%, white 50%)`
   el.innerHTML = `
-    <div class="w-5 h-5 my-1 rotate-45 border-2 border-white bg-accent-amber shadow-lg"></div>
+    ${
+      icon
+        ? `<img src="${escapeHtml(sharedApi.iconUrl(icon))}" alt="" class="w-7 h-7 drop-shadow">`
+        : `<div class="w-5 h-5 my-1 rounded-full shadow-lg" style="${escapeHtml(spot)}"></div>`
+    }
     <div class="px-1.5 py-0.5 rounded text-xs font-medium text-white" style="background:rgba(0,0,0,0.65)">
-      ${escapeHtml(name)}
+      ${escapeHtml(text)}
     </div>
   `
   return el
