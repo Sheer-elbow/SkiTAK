@@ -8,6 +8,11 @@
   height: 100%;
 }
 
+/* The map's credits: dark on their light strip, not the page's light text */
+.maplibregl-ctrl-attrib {
+  color: #1a1d27;
+}
+
 /* Dark-themed map popups */
 .maplibregl-popup-content {
   background: #1a1d27;

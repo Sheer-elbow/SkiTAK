@@ -13,9 +13,44 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(layers.count, (style["sources"] as? [String: Any])?.count)
     }
 
+    func testOpensOnOpenStreetMapInTheUKOnly() {
+        func base(_ latitude: Double, _ longitude: Double) -> String {
+            MapLayers.defaultBase(at: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)).id
+        }
+        XCTAssertEqual(base(51.5, -0.1), "osm")     // London
+        XCTAssertEqual(base(57.1, -3.7), "osm")     // the Cairngorms
+        XCTAssertEqual(base(54.6, -5.9), "osm")     // Belfast
+        XCTAssertEqual(base(45.455, 6.925), "topo") // Tignes
+        XCTAssertEqual(base(44.96, 6.88), "topo")   // Sestriere
+        XCTAssertEqual(base(48.86, 2.35), "topo")   // Paris
+    }
+
     func testItalianSlopesAreInTheApp() throws {
         XCTAssertNotNil(Bundle.main.url(forResource: "via-lattea-slopes", withExtension: "mbtiles"))
         XCTAssertTrue(MapLayers.styleJSON(base: "topo", overlays: []).contains("mbtiles:"))
+    }
+
+    /// The 3D page is allowed to reach the map services, and nothing else
+    func test3DPageReachesOnlyTheMapServices() throws {
+        let page = String(decoding: try XCTUnwrap(Map3DFiles.file(at: "/index.html")).data, as: UTF8.self)
+        let rule = try XCTUnwrap(page.firstMatch(of: #/connect-src 'self' ([^"]*)"/#)).1
+        let services = Set((MapLayers.bases + MapLayers.overlays).flatMap(\.tiles).compactMap { address in
+            address.split(separator: "/").dropFirst().first.map { "https://\($0)" }
+        })
+        XCTAssertEqual(Set(rule.split(separator: " ").map(String.init)), services)
+    }
+
+    func test3DPageGetsOnlyItsOwnFiles() throws {
+        for path in ["/map3d.js", "/maplibre-gl.js", "/maplibre-gl.css"] {
+            XCTAssertNotNil(Map3DFiles.file(at: path), path)
+        }
+        // Above Tignes, and a slope tile near Sestriere, which are both in the app
+        XCTAssertEqual(Map3DFiles.file(at: "/heights/13/4253/2932.webp")?.type, "image/webp")
+        XCTAssertEqual(Map3DFiles.file(at: "/bundled/via-lattea-slopes/13/4252/2947")?.type, "image/png")
+        for path in ["/", "/../Info.plist", "/heights/../map3d/map3d.js", "/Info.plist", "/heights/13/0/0.webp",
+                     "/bundled/other/13/4252/2947", "/bundled/via-lattea-slopes/99/1/1"] {
+            XCTAssertNil(Map3DFiles.file(at: path), path)
+        }
     }
 
     /// A real reply, for a point near Sestriere
