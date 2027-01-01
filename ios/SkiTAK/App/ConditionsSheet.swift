@@ -16,6 +16,7 @@ struct ConditionsSheet: View {
                 Picker("Ski area", selection: $areaName) {
                     ForEach(SkiArea.all) { Text($0.name).tag($0.name) }
                 }
+                .pickerStyle(.segmented)
                 BulletinSection(area: area, result: bulletin)
                 ForecastSections(point: area.forecastPoint, result: forecast)
             }

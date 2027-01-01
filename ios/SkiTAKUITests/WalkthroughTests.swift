@@ -136,12 +136,11 @@ final class WalkthroughTests: XCTestCase {
 
     private func readConditions() {
         app.buttons["Weather and avalanche"].tap()
-        let area = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Ski area'")).firstMatch
-        XCTAssertTrue(area.waitForExistence(timeout: 20))
+        let italy = app.buttons["Milky Way (Via Lattea)"].firstMatch
+        XCTAssertTrue(italy.waitForExistence(timeout: 20))
         pause(6)
         picture("conditions-tignes")
-        area.tap()
-        app.buttons["Milky Way (Via Lattea)"].firstMatch.tap()
+        italy.tap()
         pause(6)
         picture("conditions-milky-way")
         app.swipeUp()
