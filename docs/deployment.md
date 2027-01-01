@@ -61,15 +61,19 @@ password you set in `SKITAK_ADMIN_PASSWORD`.
 
 ### iTAK / ATAK via invite link (recommended)
 
-1. Create a session and team via the dashboard (or the `/api/skitak` API)
-2. Request an invite: `GET /api/skitak/sessions/<id>/teams/<team>/invite` (authenticated)
-3. Share the returned `https://server/join/<token>` link with the client
+1. On the dashboard's **Teams** page, create a team
+2. Type the person's name and press **Add and invite**, or **Invite** beside someone
+   already in the team
+3. Share the `https://server/join/<token>` link with them
 4. On the device the link offers "Open in SkiTAK app" or a TAK data package
    download that iTAK/ATAK imports in one tap — server, certificates, callsign
    and team colour are configured automatically
 
 Invite tokens are single-use and expire after 24 h; a generated package can be
 re-downloaded for 2 h in case the first import fails.
+
+To block a lost phone, use **Disable access** on the Clients page. Inviting the same
+person again gives them a new account name, so the old phone stays blocked.
 
 ### Manual enrollment
 

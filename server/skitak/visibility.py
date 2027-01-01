@@ -17,6 +17,9 @@ An admin is an account with the administrator role, or a client marked
 sees_everyone. Teams are the lasting ones, plus those of a running session. A
 session team copied from a lasting one shares that team's group.
 
+A deactivated account reads nothing. Its phone can't connect again, but one that is
+still connected (a lost phone, say) must not go on seeing its teams.
+
 sync_visibility() works out the whole picture each time, so it is safe to call
 whenever anything may have changed. VisibilityWorker repeats it, which covers
 accounts made outside SkiTAK and phones that connect during a change.
@@ -76,7 +79,7 @@ def desired_memberships() -> tuple[set[str], set[tuple[int, str, str]]]:
     """(every SkiTAK group name, every (user_id, group name, direction))."""
     accounts = db.session.execute(
         text("""
-            SELECT u.id, u.username,
+            SELECT u.id, u.username, u.active,
                    COALESCE(c.sees_everyone, FALSE) OR EXISTS (
                        SELECT 1 FROM roles_users ru JOIN role r ON r.id = ru.role_id
                        WHERE ru.user_id = u.id AND r.name = 'administrator'
@@ -122,9 +125,11 @@ def desired_memberships() -> tuple[set[str], set[tuple[int, str, str]]]:
         teams_of.setdefault(callsign, set()).add(group_name_for_team(team_id))
 
     wanted: set[tuple[int, str, str]] = set()
-    for user_id, username, is_admin in accounts:
+    for user_id, username, active, is_admin in accounts:
         teams = teams_of.get(username, set())
         wanted.add((user_id, EVERYONE, "IN"))
+        if not active:
+            continue
         if is_admin:
             # Reading only `everyone` avoids a second copy of each message
             wanted.add((user_id, EVERYONE, "OUT"))

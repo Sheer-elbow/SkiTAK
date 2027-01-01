@@ -55,14 +55,15 @@ needs a paid Apple developer account.
 3. Connect the iPhone, choose it at the top of the window, and press Run. The
    phone asks you to turn on Developer Mode, and to trust your Apple ID under
    Settings > General > VPN & Device Management, the first time.
-4. In the SkiTAK dashboard, start a session on the Live Map, add a team and press
-   **Invite** beside it. The QR codes on the Clients page are for other TAK apps
+4. On the SkiTAK dashboard's **Teams** page, press **Invite** beside your name in
+   a team, then **Copy link**. The QR codes on the Clients page are for other TAK apps
    and don't work here.
 5. Paste that `https://…/join/…` link into the app. Allow location access and
    keep Precise Location on.
 
-An invite works once and lasts 24 hours. Ending the session removes access for
-phones that joined with its invites; they need a new one. The invite page's **Open in SkiTAK
+An invite works once and lasts 24 hours. A phone that joins from the Teams page
+keeps its access. One that joins with a session's invite loses it when the session
+ends. The invite page's **Open in SkiTAK
 App** button needs a server running the version of `join.py` in this repository;
 pasting the link works with older servers too.
 

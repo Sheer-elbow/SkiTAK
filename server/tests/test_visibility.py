@@ -265,12 +265,16 @@ def test_a_group_switched_off_on_a_phone_comes_back(app, session, people):
 
 
 def test_deactivate_and_reenroll(app, session, people):
-    """Deactivation is our revocation: eud_handler rejects inactive users.
-    Re-enrolling the same callsign must reactivate the account."""
+    """Deactivation is our revocation: eud_handler rejects inactive users. It is
+    for good, or the old phone's certificate would work again."""
     assert deactivate_device_user("Ann") is True
     assert deactivate_device_user("Ann") is False  # already done
     assert deactivate_device_user("NoSuchUser") is False
-    assert create_device_user("Ann").active
+    assert not create_device_user("Ann").active
+    visibility.sync_visibility(app)
+    assert sees(session)["Ann"] == set()  # even if it is still connected
+    assert "Ann" in sees(session)["Boss"]
+    assert "Ann" not in sees(session)["Bob"]
 
 
 def test_revoke_session_devices(app, session, people):

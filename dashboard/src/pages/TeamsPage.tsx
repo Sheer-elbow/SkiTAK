@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clientsApi, type ClientRecord } from '@/api/clients'
 import { teamsApi } from '@/api/teams'
 import { ColorPicker } from '@/components/ColorPicker'
+import { InviteCard } from '@/components/InviteCard'
 import { useSavedTeams } from '@/hooks/useTeams'
 import { useStore } from '@/store'
 import { TEAM_COLORS, type SavedTeam, type TeamColor } from '@/types'
@@ -104,6 +105,42 @@ function TeamCard({ team, clients }: {
   const [name, setName] = useState(team.name)
   const [color, setColor] = useState<TeamColor>(team.color)
   const change = useTeamChange()
+
+  const queryClient = useQueryClient()
+  const [newName, setNewName] = useState('')
+  const invite = useMutation({
+    mutationFn: async (person: { id: string; display_name: string }) => {
+      const { join_url } = await clientsApi.invite(person.id, {
+        team_name: team.name,
+        team_color: team.color,
+      })
+      return { ...person, url: join_url }
+    },
+  })
+  const addNew = useMutation({
+    mutationFn: async (display_name: string) => {
+      const person = await clientsApi.create({ display_name })
+      await teamsApi.putClient(team.id, person.id, false)
+      return person
+    },
+    onSuccess: (person) => {
+      setNewName('')
+      invite.mutate(person)
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['saved-teams'] }),
+        queryClient.invalidateQueries({ queryKey: ['clients'] }),
+      ]),
+  })
+  const nameTaken = clients.some(
+    (c) => c.display_name.trim().toLowerCase() === newName.trim().toLowerCase(),
+  )
+
+  function handleAddNew(e: React.FormEvent) {
+    e.preventDefault()
+    if (newName.trim() && !nameTaken) addNew.mutate(newName.trim())
+  }
 
   const others = clients.filter((c) => !team.clients.some((m) => m.id === c.id))
 
@@ -213,6 +250,15 @@ function TeamCard({ team, clients }: {
               </button>
               {c.tak_uids.length === 0 && <span className="text-accent-amber">no phone yet</span>}
               <button
+                onClick={() => invite.mutate(c)}
+                disabled={invite.isPending}
+                aria-label={`Invite ${c.display_name} to join ${team.name} with the SkiTAK app`}
+                title="Make a link for the SkiTAK app on their phone"
+                className="text-accent hover:text-blue-300"
+              >
+                Invite
+              </button>
+              <button
                 onClick={() => change.mutate(() => teamsApi.removeClient(team.id, c.id))}
                 disabled={change.isPending}
                 aria-label={`Remove ${c.display_name} from ${team.name}`}
@@ -223,6 +269,24 @@ function TeamCard({ team, clients }: {
             </li>
           ))}
         </ul>
+      )}
+
+      {invite.data && (
+        <InviteCard
+          key={invite.data.url}
+          title={`Invite for ${invite.data.display_name} to ${team.name}`}
+          note={`Send it to ${invite.data.display_name} only. They stay in the team until you remove them.`}
+          team={team.name}
+          url={invite.data.url}
+          onCancel={() => {
+            const { id } = invite.data
+            change.mutate(() => clientsApi.cancelInvite(id), { onSuccess: () => invite.reset() })
+          }}
+          onClose={() => invite.reset()}
+        />
+      )}
+      {invite.isError && (
+        <p className="text-xs text-accent-red">Could not make an invite. Please try again.</p>
       )}
 
       {others.length > 0 && (
@@ -236,7 +300,7 @@ function TeamCard({ team, clients }: {
           aria-label={`Add someone to ${team.name}`}
           className="w-full bg-surface border border-surface-border rounded-md px-2 py-1.5 text-xs text-gray-300"
         >
-          <option value="">Add someone…</option>
+          <option value="">Add someone from the Clients page…</option>
           {others.map((c) => (
             <option key={c.id} value={c.id}>
               {c.display_name} ({c.callsign})
@@ -244,8 +308,32 @@ function TeamCard({ team, clients }: {
           ))}
         </select>
       )}
-      {clients.length === 0 && (
-        <p className="text-xs text-gray-500">Add people on the Clients tab first.</p>
+      <form onSubmit={handleAddNew} className="flex gap-2">
+        <input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          maxLength={64}
+          placeholder="Name of someone new"
+          aria-label={`Name of someone new for ${team.name}`}
+          className="flex-1 min-w-0 bg-surface border border-surface-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-accent"
+        />
+        <button
+          type="submit"
+          disabled={!newName.trim() || nameTaken || addNew.isPending}
+          className="bg-accent hover:bg-blue-500 disabled:opacity-40 rounded-lg px-3 py-1.5 text-sm font-medium"
+        >
+          Add and invite
+        </button>
+      </form>
+      {nameTaken && newName.trim() && (
+        <p className="text-xs text-accent-amber">
+          You already have someone called that. Pick them from the list, or add a last name.
+        </p>
+      )}
+      {addNew.isError && (
+        <p className="text-xs text-accent-red">
+          Could not finish adding them. Check the list above before you try again.
+        </p>
       )}
       {change.isError && (
         <p className="text-xs text-accent-red">That change did not save. Please try again.</p>

@@ -46,6 +46,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .common import is_reserved_callsign, safe_filename, valid_token
+from .groups import create_device_user, replace_account
 
 bp = Blueprint("skitak_enrollment", __name__, url_prefix="/api/skitak/enroll")
 
@@ -94,6 +95,20 @@ def create_invite_token(
     )
     db.commit()
     return token
+
+
+def cancel_invites(db: Session, callsign: str) -> None:
+    """Make every link sent to this person so far useless."""
+    db.execute(
+        text("DELETE FROM skitak_invite_tokens WHERE callsign = :callsign AND used_at IS NULL"),
+        {"callsign": callsign},
+    )
+    # A used one can still download its package again for a while
+    db.execute(
+        text("UPDATE skitak_invite_tokens SET client_p12_data = NULL WHERE callsign = :callsign"),
+        {"callsign": callsign},
+    )
+    db.commit()
 
 
 def _cleanup_stale_tokens(db: Session) -> None:
@@ -178,8 +193,10 @@ def enroll_json(token: str):
     if not invite or invite["used_at"] is not None:
         return jsonify({"error": "Invalid or expired invite link"}), 410
 
-    callsign = _enrollment_callsign(invite)
     try:
+        callsign = _enrollment_callsign(invite)
+        if callsign is None:
+            return jsonify({"error": "Invalid or expired invite link"}), 410
         client_p12 = _issue_p12(callsign)
         _create_device_identity(callsign, invite)
     except Exception as e:
@@ -236,8 +253,10 @@ def enroll_package(token: str):
         ), 410
 
     # First download: issue cert and consume the token
-    callsign = _enrollment_callsign(invite)
     try:
+        callsign = _enrollment_callsign(invite)
+        if callsign is None:
+            return jsonify({"error": "Invalid or expired invite link"}), 410
         client_p12 = _issue_p12(callsign)
         _create_device_identity(callsign, invite)
     except Exception as e:
@@ -356,12 +375,16 @@ def _config_pref(callsign: str, team_name: str, team_color: str, server_host: st
     """)
 
 
-def _enrollment_callsign(invite: dict[str, Any]) -> str:
+def _enrollment_callsign(invite: dict[str, Any]) -> str | None:
     """Preset callsign from the invite (roster clients) or a fresh random one.
     A reserved name never reaches a certificate: creation rejects it, and this
-    is the last gate before the CN is signed, so fall back to a random one."""
+    is the last gate before the CN is signed, so fall back to a random one.
+    None if the invite is for someone who has since been removed."""
     preset = invite.get("callsign")
     if preset and CALLSIGN_RE.match(preset) and not is_reserved_callsign(preset):
+        user = current_app.security.datastore.find_user(username=preset)
+        if user and not user.active:
+            return replace_account(preset, invite["token"])
         return preset
     return _generate_callsign()
 
@@ -372,8 +395,6 @@ def _create_device_identity(callsign: str, invite: dict[str, Any]) -> None:
     matching the cert CN to an OTS username. The plugin then gives the new
     account its groups before the invite is answered (see plugin.py).
     """
-    from .groups import create_device_user
-
     create_device_user(callsign)
 
 

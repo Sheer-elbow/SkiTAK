@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { QRCodeCanvas } from 'qrcode.react'
 import { HttpError, request } from '@/api/http'
-import type { ClientRecord } from '@/api/clients'
+import { clientsApi, type ClientRecord } from '@/api/clients'
 
 type User = { username: string; active: boolean; roles: {name:string}[]; euds: {last_status:string}[] }
 type Invite = { success:boolean; sub:string; exp:number; max:number; disabled:boolean; total_uses:number; qr_string:string }
@@ -116,7 +116,7 @@ export function SkierAccess({client}:{client:ClientRecord}) {
 
   async function run(action:'issue'|'disable'|'cancel') {
     if (blocked || busy) return
-    if (action==='disable' && !confirm('Disable '+name+' for future connections and cancel their code? An open connection may continue.')) return
+    if (action==='disable' && !confirm('Disable '+name+' and cancel their code and invites? That phone can no longer see anyone. This cannot be undone, but you can invite them again with a new phone.')) return
     if (action==='issue' && user && !confirm('Issue a code for the existing account '+name+'? This replaces any unused code. Confirm this account belongs to this skier.')) return
     setBusy(true); say(''); setCode(null)
     try {
@@ -133,8 +133,11 @@ export function SkierAccess({client}:{client:ClientRecord}) {
         if (!current) throw Error()
         const result = await request<{success:boolean}>(path(name),{...options,method:'DELETE'})
         if (!result.success || await read(name)) throw Error()
-        if (action==='disable') await post('/api/user/deactivate',{username:name})
-        say(action==='disable'?'Access disabled for future connections.':'Code cancelled.')
+        if (action==='disable') {
+          await clientsApi.cancelInvite(client.id)
+          await post('/api/user/deactivate',{username:name})
+        }
+        say(action==='disable'?'Access disabled.':'Code cancelled.')
       }
     } catch { say('Could not verify the change. Refresh and check the server account before trying again.') }
     finally { setBusy(false); void refetch() }
@@ -150,6 +153,7 @@ export function SkierAccess({client}:{client:ClientRecord}) {
     <p>{status(client,isError?undefined:data)}
       {user?.registered && !isError && (user.connected?' · Connected':user.offline?' · Disconnected':' · Connection unknown')}</p>
     {client.cert_expires_at && <p>Recorded certificate expiry {new Date(client.cert_expires_at).toLocaleDateString()}</p>}
+    {user?.active===false && <p>This phone is blocked. To let {client.display_name} join again, press Invite on the Teams page.</p>}
     {isError && <p>Sign in as administrator to verify device status.</p>}
     {!blocked && <div className="flex flex-wrap gap-3 items-center">
       <button className="rounded bg-accent px-3 py-2 text-white" disabled={busy} onClick={()=>run('issue')}>

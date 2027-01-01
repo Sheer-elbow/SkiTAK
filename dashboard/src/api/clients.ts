@@ -73,14 +73,14 @@ export const clientsApi = {
   delete: (id: string) =>
     req(`/${id}`, { method: 'DELETE' }),
 
-  enroll: (
-    clientId: string,
-    opts: { session_id?: string; team_id?: string; team_name?: string; team_color?: string },
-  ) =>
+  /** A link that puts their phone in their lasting teams. It replaces any sent before. */
+  invite: (clientId: string, opts: { team_name: string; team_color: string }) =>
     req<EnrollmentResult>(`/${clientId}/enroll`, {
       method: 'POST',
       body: JSON.stringify(opts),
     }),
+
+  cancelInvite: (clientId: string) => req(`/${clientId}/enroll`, { method: 'DELETE' }),
 
   assign: (body: {
     client_ids: string[]

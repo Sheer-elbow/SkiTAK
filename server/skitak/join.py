@@ -7,6 +7,9 @@ When a client taps the invite link:
   - If not installed, Safari shows this page with two clear options:
       1. Open the SkiTAK app
       2. Download enrollment package for iTAK/ATAK
+
+Opening this page doesn't use the invite up, so a link preview in WhatsApp or
+Messages is harmless. Joining in the app or downloading the package does.
 """
 from urllib.parse import urlencode
 
@@ -60,7 +63,7 @@ _PAGE = """<!doctype html>
   <div class="card">
     <div class="logo">🗺️</div>
     <h1>Join SkiTAK</h1>
-    <p class="sub">You've been invited to a session.<br/>Choose how to connect:</p>
+    <p class="sub">You've been invited to a team. Install the SkiTAK app first, then press the button below.</p>
 
     <!-- Option 1: Native SkiTAK app (best experience) -->
     <a href="{{ app_link }}" class="btn btn-primary">
@@ -71,11 +74,12 @@ _PAGE = """<!doctype html>
 
     <!-- Option 2: TAK data package for iTAK/ATAK -->
     <a href="/api/skitak/enroll/{{ token }}/package" class="btn btn-secondary"
-       download>
+       rel="nofollow" download>
       Download for iTAK / ATAK
     </a>
 
     <p class="note">
+      This link is only for you and works once.<br/>
       Using Android? Download the package above and import it in ATAK.
     </p>
   </div>
