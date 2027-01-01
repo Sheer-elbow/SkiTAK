@@ -14,6 +14,8 @@ export interface SharedItem {
   sent_at: string
   lat?: number
   lon?: number
+  icon?: string | null // a picture's path, or none for a spot of this colour
+  color?: string
 }
 
 export interface Sos {
@@ -27,6 +29,7 @@ export interface Sos {
 export interface Shared {
   teams: Array<{ id: string; name: string; color: TeamColor }> // an empty ID is everyone
   people: Array<{ id: string; name: string }>
+  icons: Array<{ path: string; name: string }> // to choose from for a new point
   items: SharedItem[]
   sos: Sos[] // not yet cancelled or cleared
 }
@@ -35,8 +38,10 @@ export interface Shared {
 export const sharedApi = {
   list: () => request<Shared>(BASE),
 
-  send: (body: { to: string } & ({ text: string } | { name: string; lat: number; lon: number })) =>
+  send: (body: { to: string } & ({ text: string } | { name: string; lat: number; lon: number; icon: string })) =>
     request(BASE, { method: 'POST', body: JSON.stringify(body) }),
+
+  iconUrl: (path: string) => `${BASE}/icon?path=${encodeURIComponent(path)}`,
 
   removePoint: (uid: string) => request(`${BASE}/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
 

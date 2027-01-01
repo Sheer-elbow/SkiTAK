@@ -33,6 +33,7 @@ from xml.sax.saxutils import quoteattr
 
 PASSWORD = "atakatak"
 CALLSIGN = "KeenLynx3"
+ICON = Path(__file__).resolve().parents[1] / "server/skitak/icons/a-h.png"
 
 
 def openssl(*args):
@@ -112,6 +113,7 @@ def catch_up(sos_open):
     yield group_event("skitak-teams", "", "t-x-skitak", 0, 0, (
         '<team id="skitak-1" name="Family" color="Orange"/>'
         '<team id="skitak-2" name="Fast group" color="Cyan"/><item uid="TEST-LUNCH"/>'
+        '<choice path="1/Google/dining.png" name="Food"/>'
         f"<__sos>{sos}</__sos>"), "")
     yield group_event("GeoChat.TEST-1.All Chat Rooms.1", "", "b-t-f", 0, 0, (
         '<__chat id="All Chat Rooms" chatroom="All Chat Rooms" senderCallsign="SwiftHare22">'
@@ -140,7 +142,11 @@ class GroupHandler(socketserver.BaseRequestHandler):
                 end += len(b"</event>")
                 event, received = received[:end], received[end:]
                 print(event.decode(), flush=True)
-                if b'type="t-x-skitak"' in event:
+                if b"<icon " in event:  # the picture of one marker is enough here
+                    png = base64.b64encode(ICON.read_bytes()).decode()
+                    self.request.sendall(group_event("skitak-pictures", "", "t-x-skitak", 0, 0, (
+                        f'<icon path="1/Google/dining.png" png="{png}"/>'), ""))
+                elif b'type="t-x-skitak"' in event:
                     self.request.sendall(b"".join(catch_up(sos_open)))
                 if b"<__skitak/>" in event:  # the sender's own copy, to confirm it
                     self.request.sendall(event[event.index(b"<event"):])

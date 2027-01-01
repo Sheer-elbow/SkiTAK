@@ -177,9 +177,8 @@ private struct MessageRow: View {
     }
 }
 
-/// Names the tapped point and sends it to a team
+/// Opens the form for sharing the tapped point
 struct SharePointButton: View {
-    @EnvironmentObject var model: AppModel
     @EnvironmentObject var shared: ShareStore
 
     let latitude: Double
@@ -187,23 +186,74 @@ struct SharePointButton: View {
     let onShared: () -> Void
 
     @State private var isNaming = false
-    @State private var name = ""
 
     var body: some View {
         Button("Share this point") { isNaming = true }
             .font(.subheadline.weight(.semibold))
             .disabled(shared.teams.isEmpty)
-            .alert("Share this point", isPresented: $isNaming) {
-                TextField("Name, such as Lunch", text: $name)
-                ForEach(shared.teams) { team in
-                    Button("Share with \(team.name)") {
-                        model.sharePoint(name, latitude: latitude, longitude: longitude, with: team)
-                        onShared()
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("It stays on their maps for 7 days, or until you remove it.")
+            .sheet(isPresented: $isNaming) {
+                SharePointForm(latitude: latitude, longitude: longitude, onShared: onShared)
+                    .presentationDetents([.medium, .large])
             }
+    }
+}
+
+private struct SharePointForm: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var shared: ShareStore
+    @Environment(\.dismiss) private var dismiss
+
+    let latitude: Double
+    let longitude: Double
+    let onShared: () -> Void
+
+    @State private var name = ""
+    @State private var icon: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name, such as Lunch", text: $name)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))]) {
+                    choice(nil, "Spot")
+                    ForEach(shared.iconChoices, id: \.self) { choice($0.path, $0.name) }
+                }
+                Section {
+                    ForEach(shared.teams) { team in
+                        Button("Share with \(team.name)") {
+                            model.sharePoint(name, latitude: latitude, longitude: longitude, icon: icon, with: team)
+                            dismiss()
+                            onShared()
+                        }
+                    }
+                } footer: {
+                    Text("It stays on their maps for 7 days, or until you remove it.")
+                }
+            }
+            .navigationTitle("Share this point")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+
+    private func choice(_ path: String?, _ name: String) -> some View {
+        Button { icon = path } label: {
+            Group {
+                if let image = shared.picture(path).flatMap(UIImage.init(data:)) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    Image(systemName: path == nil ? "circle.inset.filled" : "questionmark")
+                        .foregroundStyle(.yellow)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .padding(8)
+            .background(icon == path ? Color.blue.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(icon == path ? .isSelected : [])
     }
 }

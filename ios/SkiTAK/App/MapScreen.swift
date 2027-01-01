@@ -32,7 +32,7 @@ struct MapScreen: View {
                     overlays: overlays,
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
-                    points: shared.points,
+                    points: shared.points.map { ($0, shared.picture($0.icon)) },
                     ownPosition: ownPosition,
                     cameraMove: cameraMove,
                     now: timeline.date,
@@ -123,13 +123,7 @@ struct MapScreen: View {
     /// Along the bottom, within reach of the thumb that holds the phone
     private var mapButtons: some View {
         HStack(spacing: 0) {
-            mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
-            mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
-            mapButton("location", "Show my position") {
-                if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
-            }
-            mapButton("person.2", "Show everyone", action: showEveryone)
-            mapButton("bubble.left.and.bubble.right", "Chat") { isShowingChat = true }
+            mapButton("bubble.left.and.bubble.right", "Chat", "Chat") { isShowingChat = true }
                 .overlay(alignment: .top) {
                     if shared.unreadCount > 0 {
                         Text("\(shared.unreadCount)")
@@ -143,16 +137,26 @@ struct MapScreen: View {
                             .accessibilityLabel("\(shared.unreadCount) unread")
                     }
                 }
+            mapButton("location", "Me", "Show my position") {
+                if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
+            }
+            mapButton("person.2", "Group", "Show everyone", action: showEveryone)
+            mapButton("square.3.layers.3d", "Layers", "Map layers") { isShowingLayers = true }
+            mapButton("cloud.snow", "Weather", "Weather and avalanche") { isShowingConditions = true }
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func mapButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func mapButton(
+        _ icon: String, _ word: String, _ label: String, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .contentShape(Rectangle())
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 20)).frame(height: 24)
+                Text(word).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
         .accessibilityLabel(label)
