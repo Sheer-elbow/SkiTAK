@@ -111,9 +111,11 @@ final class WalkthroughTests: XCTestCase {
     private func chooseLayers() {
         app.buttons["Map layers"].tap()
         let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
-        XCTAssertTrue(slopes.waitForExistence(timeout: 20))
+        let french = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch
+        XCTAssertTrue(french.waitForExistence(timeout: 20))
         picture("layers")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'IGN'")).firstMatch.tap()
+        french.tap()
+        for _ in 0..<4 where !(slopes.exists && slopes.isHittable) { app.swipeUp() }
         slopes.switches.firstMatch.exists ? slopes.switches.firstMatch.tap() : slopes.tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["over 45°"].waitForExistence(timeout: 20))
