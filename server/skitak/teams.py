@@ -32,7 +32,7 @@ MAX_NAME_LENGTH = 64
 # ── Data access ───────────────────────────────────────────────────────────
 
 def list_saved_teams(db_session: Session) -> list[dict[str, Any]]:
-    """Every lasting team with its clients and the devices they sign in on."""
+    """Every lasting team with its clients and the devices they can sign in on."""
     teams = [
         {**serialise(row), "clients": []}
         for row in db_session.execute(
@@ -46,7 +46,7 @@ def list_saved_teams(db_session: Session) -> list[dict[str, Any]]:
                    ARRAY(
                        SELECT e.uid FROM euds e
                        JOIN "user" u ON u.id = e.user_id
-                       WHERE u.username = c.callsign
+                       WHERE u.username = c.callsign AND u.active
                        ORDER BY e.uid
                    ) AS tak_uids
             FROM skitak_saved_team_clients m

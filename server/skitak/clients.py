@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 
 from .access import admin_required
 from .common import is_reserved_callsign, parse_uuid, serialise
-from .enrollment import CALLSIGN_RE, TOKEN_TTL_HOURS, create_invite_token
-from .groups import deactivate_device_user
+from .enrollment import CALLSIGN_RE, TOKEN_TTL_HOURS, cancel_invites, create_invite_token
+from .groups import deactivate_device_user, free_callsign
 
 bp = Blueprint("skitak_clients", __name__, url_prefix="/api/skitak/clients")
 
@@ -82,15 +82,7 @@ def create_client():
             "error": "callsign is reserved for a server account — choose another"
         }), 400
 
-    # Ensure callsign is unique — append a number if taken
-    base = callsign
-    suffix = 1
-    while db.session.execute(
-        text("SELECT 1 FROM skitak_clients WHERE callsign = :cs"),
-        {"cs": callsign}
-    ).first():
-        callsign = f"{base}{suffix}"
-        suffix += 1
+    callsign = free_callsign(callsign)
 
     row = db.session.execute(text("""
         INSERT INTO skitak_clients (display_name, callsign, email, phone, notes)
@@ -207,6 +199,7 @@ def delete_client(client_id: str):
     client = _fetch_client(db.session, cid)
     if not client:
         return jsonify({"error": "Client not found"}), 404
+    cancel_invites(db.session, client["callsign"])
     revoked = deactivate_device_user(client["callsign"])
     db.session.execute(text("DELETE FROM skitak_clients WHERE id = :id"), {"id": cid})
     db.session.commit()
@@ -218,7 +211,10 @@ def delete_client(client_id: str):
 @bp.post("/<client_id>/enroll")
 @admin_required
 def generate_enrollment(client_id: str):
-    """Generate an enrollment invite for a known client."""
+    """
+    Generate an invite for a known client, which replaces any sent before.
+    Without a session it lasts: what they see follows from their lasting teams.
+    """
     cid = parse_uuid(client_id)
     if not cid:
         return jsonify({"error": "Client not found"}), 404
@@ -232,6 +228,7 @@ def generate_enrollment(client_id: str):
     if not client:
         return jsonify({"error": "Client not found"}), 404
 
+    cancel_invites(db.session, client["callsign"])
     token = create_invite_token(
         db.session,
         session_id=session_id,
@@ -264,6 +261,18 @@ def generate_enrollment(client_id: str):
             datetime.now(timezone.utc) + timedelta(hours=TOKEN_TTL_HOURS)
         ).isoformat(),
     })
+
+
+@bp.delete("/<client_id>/enroll")
+@admin_required
+def cancel_enrollment(client_id: str):
+    """Cancel the links sent to a client that have not been used."""
+    cid = parse_uuid(client_id)
+    client = _fetch_client(db.session, cid) if cid else None
+    if not client:
+        return jsonify({"error": "Client not found"}), 404
+    cancel_invites(db.session, client["callsign"])
+    return jsonify({"status": "cancelled"})
 
 
 # ── Assign clients to a session team ─────────────────────────────────────

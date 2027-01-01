@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { QRCodeSVG } from 'qrcode.react'
 import {
   addSavedTeam,
   createGeofence,
@@ -18,6 +17,7 @@ import {
 import { clientsApi } from '@/api/clients'
 import { EndSessionButton } from '@/components/sessions/EndSessionButton'
 import { ColorPicker } from '@/components/ColorPicker'
+import { InviteCard } from '@/components/InviteCard'
 import { useSavedTeams } from '@/hooks/useTeams'
 import { useStore } from '@/store'
 import { ACTIVITY_LABELS, TEAM_COLORS, type Session, type Team, type TeamColor } from '@/types'
@@ -204,7 +204,6 @@ function ActiveSessionView({ session }: { session: Session }) {
   async function handleInvite(team: Team) {
     const { invite_url } = await getInviteLink(session.id, team.id)
     setInvite({ url: invite_url, teamName: team.name })
-    await navigator.clipboard.writeText(invite_url).catch(() => {})
   }
 
   return (
@@ -291,23 +290,15 @@ function ActiveSessionView({ session }: { session: Session }) {
         </div>
       </form>
 
-      {/* Invite link + QR — scan it from a phone standing next to you */}
       {invite && (
-        <div className="bg-accent/10 border border-accent/30 rounded-lg px-3 py-3 text-xs space-y-2">
-          <p className="text-accent font-medium">
-            Invite for {invite.teamName} — link copied
-          </p>
-          <div className="bg-white rounded-lg p-2 w-fit mx-auto">
-            <QRCodeSVG value={invite.url} size={148} />
-          </div>
-          <p className="text-gray-400 break-all">{invite.url}</p>
-          <p className="text-gray-500">
-            Single use · expires in 24 h · opens the join page
-          </p>
-          <button onClick={() => setInvite(null)} className="text-gray-500">
-            Dismiss
-          </button>
-        </div>
+        <InviteCard
+          key={invite.url}
+          title={`Invite for ${invite.teamName}`}
+          note="It lasts until this session ends. To add someone for good, invite them on the Teams page."
+          team={invite.teamName}
+          url={invite.url}
+          onClose={() => setInvite(null)}
+        />
       )}
     </div>
   )
