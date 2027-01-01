@@ -31,11 +31,13 @@ You need a Mac with Xcode 16 or later, and an iPhone on iOS 17 or later. A free
 Apple ID is enough to try it on your own phone. Sharing it through TestFlight
 needs a paid Apple developer account.
 
-1. Generate and open the project:
+1. Install [Homebrew](https://brew.sh) if the Mac doesn't have it. Then, in
+   Terminal, download the code and open the project:
 
    ```bash
    brew install xcodegen
-   cd ios
+   git clone https://github.com/Sheer-elbow/SkiTAK.git
+   cd SkiTAK/ios
    xcodegen generate
    open SkiTAK.xcodeproj
    ```
@@ -46,15 +48,19 @@ needs a paid Apple developer account.
 3. Connect the iPhone, choose it at the top of the window, and press Run. The
    phone asks you to turn on Developer Mode, and to trust your Apple ID under
    Settings > General > VPN & Device Management, the first time.
-4. In the SkiTAK dashboard, start a session, add a team and copy its invite link.
+4. In the SkiTAK dashboard, start a session on the Live Map, add a team and press
+   **Invite** beside it. The QR codes on the Clients page are for other TAK apps
+   and don't work here.
 5. Paste that `https://…/join/…` link into the app. Allow location access and
    keep Precise Location on.
 
-An invite works once and lasts 24 hours. The invite page's **Open in SkiTAK
+An invite works once and lasts 24 hours. Ending the session removes access for
+phones that joined with its invites; they need a new one. The invite page's **Open in SkiTAK
 App** button needs a server running the version of `join.py` in this repository;
 pasting the link works with older servers too.
 
-With a free Apple ID, Xcode has to reinstall the app every 7 days.
+With a free Apple ID, Xcode has to reinstall the app every 7 days. To update it,
+run `git pull` and `xcodegen generate` in `SkiTAK/ios`, then choose your Team again.
 
 ## How it fits together
 
