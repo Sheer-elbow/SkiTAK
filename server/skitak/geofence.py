@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from opentakserver.extensions import logger
@@ -179,6 +180,7 @@ class GeofenceMonitor:
     def __init__(self, emit: Callable[[dict[str, Any]], None] | None = None):
         self._emit = emit
         self._violating: dict[tuple[str, str], bool] = {}
+        self._latest: dict[str, datetime] = {}
         self._fence_count_cache: dict[str, tuple[int, float]] = {}
 
     def session_has_fences(self, db: Session, session_id: uuid.UUID) -> bool:
@@ -203,10 +205,19 @@ class GeofenceMonitor:
         callsign: str | None,
         lat: float,
         lon: float,
+        recorded_at: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Evaluate one position; persist + emit any transitions. Returns them."""
         if not self.session_has_fences(db, session_id):
             return []
+
+        # A phone back in signal sends where it is now, then where it has been,
+        # which must not raise or clear an alert. A phone's clock may be fast.
+        now = datetime.now(timezone.utc)
+        recorded_at = min(recorded_at or now, now)
+        if recorded_at < self._latest.get(tak_uid, recorded_at):
+            return []
+        self._latest[tak_uid] = recorded_at
 
         transitions = []
         for fence in active_fences_with_containment(db, session_id, lat, lon):
