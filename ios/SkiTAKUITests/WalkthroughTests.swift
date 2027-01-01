@@ -66,6 +66,16 @@ final class WalkthroughTests: XCTestCase {
         theirs.tap()
         pause(3)
         picture("sos-from-someone-else")
+        let confirm = app.buttons["Confirmed OK"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        let clear = app.buttons["Clear SOS"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 20))
+        picture("confirm-someone-is-ok")
+        clear.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: theirs)
+        wait(for: [gone], timeout: 30)
+        picture("sos-cleared")
         app.buttons["Close"].firstMatch.tap()
 
         status.tap()

@@ -38,6 +38,7 @@ from flask_security import current_user
 from opentakserver.extensions import db
 from sqlalchemy import text
 
+from . import sos
 from .access import admin_required
 from .direct_messages import PHONES, instructor_queues, phone_queue, queues_to_message
 from .visibility import EVERYONE, GROUP_PREFIX, NO_TEAM
@@ -45,6 +46,7 @@ from .visibility import EVERYONE, GROUP_PREFIX, NO_TEAM
 bp = Blueprint("skitak_sharing", __name__, url_prefix="/api/skitak/shared")
 
 KEEP_DAYS = 7
+KEEP = timedelta(days=KEEP_DAYS)
 MAX_EVENT_LENGTH = 20_000  # one huge event would be sent to every phone again and again
 MAX_TEXT_LENGTH = 250      # OTS stores 255
 MAX_NAME_LENGTH = 64
@@ -74,6 +76,10 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
     """
     if event.get("type") == SYNC:
         return _catch_up(db_session, user_id, uid) if user_id else []
+    if event.get("type") == sos.CLEAR:
+        return sos.clear_from_phone(db_session, user_id, uid, event) if user_id else []
+    if event.find("emergency") and not sos.may_pass(db_session, uid, event):
+        return []
 
     dests = [d.attrs for d in event.find_all("dest")]
     kind = _kind(event, uid)
@@ -214,15 +220,17 @@ def _deliver(groups: set[str], queues: set[str], cot: str, sender: str) -> list[
 
 def _catch_up(db_session, user_id: int, uid: str) -> list[Delivery]:
     queue = phone_queue(user_id, uid)
-    items = _kept(db_session, _groups(db_session, user_id, "OUT") | {queue}, user_id)
+    readable = _groups(db_session, user_id, "OUT")
+    items = _kept(db_session, readable | {queue}, user_id)
     teams = "".join(
         f'<team id={quoteattr(t["id"])} name={quoteattr(t["name"])} color={quoteattr(t["color"])}/>'
         for t in writable_teams(db_session, user_id)
     )
     # The points that still exist, so the phone can drop any removed meanwhile
     points = "".join(f"<item uid={quoteattr(i.uid)}/>" for i in items if i.kind == "point")
-    answer = _event("skitak-teams", SYNC, teams + points)
-    return [Delivery("dms", [queue], cot, SERVER_UID) for cot in [answer, *(i.cot for i in items)]]
+    open_sos, cleared = sos.catch_up(db_session, user_id, uid, readable)
+    answer = _event("skitak-teams", SYNC, teams + points + open_sos)
+    return [Delivery("dms", [queue], cot, SERVER_UID) for cot in [answer, *cleared, *(i.cot for i in items)]]
 
 
 # ── What is kept ──────────────────────────────────────────────────────────
@@ -286,13 +294,15 @@ def _remove(db_session, item) -> list[Delivery]:
 
 # ── TAK events ────────────────────────────────────────────────────────────
 
-def _event(uid: str, kind: str, detail: str, lat: float = 0, lon: float = 0) -> str:
+def _event(
+    uid: str, kind: str, detail: str, lat: float = 0, lon: float = 0, when: datetime | None = None
+) -> str:
     def stamp(when):
         return when.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    now = datetime.now(timezone.utc)
+    now = when or datetime.now(timezone.utc)
     return (
         f'<event version="2.0" uid={quoteattr(uid)} type="{kind}" how="h-g-i-g-o"'
-        f' time="{stamp(now)}" start="{stamp(now)}" stale="{stamp(now + timedelta(days=KEEP_DAYS))}">'
+        f' time="{stamp(now)}" start="{stamp(now)}" stale="{stamp(now + KEEP)}">'
         f'<point lat="{lat}" lon="{lon}" hae="9999999.0" ce="9999999.0" le="9999999.0"/>'
         f"<detail>{detail}</detail></event>"
     )
@@ -367,6 +377,7 @@ def list_shared():
         "teams": teams,
         "people": [{"id": _person_id(p.id), "name": p.name} for p in people if p.id != current_user.id],
         "items": items,
+        "sos": sos.for_website(db.session),
     })
 
 

@@ -28,6 +28,8 @@ struct CoTEvent {
     /// From the server's answer to `CoTBuilder.catchUpEvent`
     var teams: [ShareStore.Team] = []
     var itemUIDs: Set<String> = []
+    /// Who still has an SOS out, and whether this phone may clear it. Nil from an older server.
+    var openSOS: [String: Bool]?
     private var isDevice = false
 
     /// A marker, as opposed to someone's phone or a pointer that keeps moving
@@ -147,6 +149,10 @@ struct CoTEvent {
                 }
             case "item":
                 if let uid = attributes["uid"] { event.itemUIDs.insert(uid) }
+            case "__sos":
+                event.openSOS = [:]
+            case "sos":
+                if let uid = attributes["uid"] { event.openSOS?[uid] = attributes["clear"] == "1" }
             default:
                 break
             }
