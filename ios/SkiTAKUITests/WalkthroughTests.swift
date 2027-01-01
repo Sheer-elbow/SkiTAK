@@ -184,8 +184,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(choice.waitForExistence(timeout: 20))
         choice.tap()
         let italy = app.buttons["Milky Way (Via Lattea)"]
-        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
-        pause(1)  // a tap while the list still moves only stops it
+        // To the end of the list: after one swipe the row can sit at the very
+        // bottom of the screen, where a tap is lost
+        for _ in 0..<2 { app.swipeUp() }
+        pause(1)
         italy.tap()
         pause(8)
         XCTAssertFalse(italy.exists, "The layers didn't close")
