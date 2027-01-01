@@ -113,6 +113,20 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(ShareStore(directory: directory).iconChoices.map(\.name), ["Meeting point"])
     }
 
+    func testAsksForManyPicturesInTurns() {
+        var asked: [Int] = []
+        store.onMissingPictures = { asked.append($0.count) }
+        store.receive(catchUp((1...60).map { "<choice path=\"1/G/\($0).png\" name=\"\($0)\"/>" }.joined()))
+        store.receive(catchUp("<icon path=\"1/G/x.png\" png=\"aGk=\"/>"))
+        XCTAssertEqual(asked, [50, 10])
+    }
+
+    func testReadsWhatAnOlderVersionSaved() throws {
+        let saved = #"{"teams": [{"id": "skitak-1", "name": "Family"}], "items": []}"#
+        try Data(saved.utf8).write(to: directory.appendingPathComponent("shared.json"))
+        XCTAssertEqual(ShareStore(directory: directory).teams, [family])
+    }
+
     func testAPointIsSentWithItsPicture() {
         let place = CLLocationCoordinate2D(latitude: 45.4, longitude: 6.9)
         store.addOwn(CoTBuilder.pointEvent(

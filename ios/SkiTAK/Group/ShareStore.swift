@@ -67,8 +67,9 @@ final class ShareStore: ObservableObject {
     private struct Saved: Codable {
         var teams: [Team] = []
         var items: [Item] = []
-        var iconChoices: [Icon] = []
-        var pictures: [String: Data] = [:]
+        // Optional, or what an older version of the app saved couldn't be read
+        var iconChoices: [Icon]?
+        var pictures: [String: Data]?
     }
 
     static let maxMessageLength = 250
@@ -97,12 +98,12 @@ final class ShareStore: ObservableObject {
     }
 
     var teams: [Team] { saved.teams }
-    var iconChoices: [Icon] { saved.iconChoices }
+    var iconChoices: [Icon] { saved.iconChoices ?? [] }
     var messages: [Item] { saved.items.filter { $0.kind == .message }.sorted { $0.time < $1.time } }
     var points: [Item] { saved.items.filter { $0.kind == .point } }
     var unreadCount: Int { saved.items.filter { $0.kind == .message && !$0.isRead }.count }
 
-    func picture(_ path: String?) -> Data? { path.flatMap { saved.pictures[$0] } }
+    func picture(_ path: String?) -> Data? { path.flatMap { saved.pictures?[$0] } }
 
     func item(_ id: String) -> Item? { saved.items.first { $0.id == id } }
 
@@ -118,7 +119,7 @@ final class ShareStore: ObservableObject {
         guard let event = CoTEvent.parse(xml) else { return }
         if event.type == CoTBuilder.syncType {
             if event.pictures.isEmpty { caughtUp(event) }
-            else { saved.pictures.merge(event.pictures) { $1 } }
+            else { saved.pictures = (saved.pictures ?? [:]).merging(event.pictures) { $1 } }
         } else if event.type == "t-x-d-d" {
             if saved.items.contains(where: { event.linkedUIDs.contains($0.id) }) {
                 saved.items.removeAll { event.linkedUIDs.contains($0.id) }
@@ -126,8 +127,9 @@ final class ShareStore: ObservableObject {
         } else {
             add(event, isConfirmed: true)
         }
+        // The server sends 50 at a time. Its answer comes back here, and asks for more.
         let missing = Set(iconChoices.map(\.path) + points.compactMap(\.icon))
-            .subtracting(saved.pictures.keys).subtracting(askedFor)
+            .subtracting((saved.pictures ?? [:]).keys).subtracting(askedFor).prefix(50)
         if !missing.isEmpty {
             askedFor.formUnion(missing)
             onMissingPictures?(Array(missing))
