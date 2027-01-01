@@ -8,7 +8,11 @@ first, which decides who gets it and keeps it for KEEP_DAYS:
 
   - without a <dest>, it goes to all the sender's teams, as TAK apps expect
   - <dest group="..."> picks one team. Only the SkiTAK app and website send it
+  - <dest group="skitak-instructors"> is for the instructors of the sender's
+    teams, or of every team if an admin sends it
   - <dest uid="..."> or <dest callsign="..."> is a direct message
+
+The last two go to people's phones and not to a group, so admins don't get them.
 
 A phone that has been out of signal asks for what it missed by sending an event
 of type SYNC. It gets the teams it can write to, then everything kept for it.
@@ -35,7 +39,7 @@ from opentakserver.extensions import db
 from sqlalchemy import text
 
 from .access import admin_required
-from .direct_messages import phone_queue, queues_to_message
+from .direct_messages import PHONES, instructor_queues, phone_queue, queues_to_message
 from .visibility import EVERYONE, GROUP_PREFIX, NO_TEAM
 
 bp = Blueprint("skitak_sharing", __name__, url_prefix="/api/skitak/shared")
@@ -47,6 +51,8 @@ MAX_NAME_LENGTH = 64
 SYNC = "t-x-skitak"
 REMOVE = "t-x-d-d"
 SERVER_UID = "skitak-server"
+INSTRUCTORS = f"{GROUP_PREFIX}instructors"  # a choice of who to send to, not an OTS group
+ROOM = "All Chat Rooms"  # the one that every TAK app has
 
 # Markers, but not the pointers and cameras that move all the time
 _POINT_TYPE = re.compile(r"b-m-p-(?!s-p-)|a-[a-z]-[A-Z]")
@@ -89,6 +95,8 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
         if groups:
             groups.add(EVERYONE)
         queues = queues_to_message(db_session, user_id, [d for d in dests if not d.get("group")])
+        if any(d.get("group") == INSTRUCTORS for d in dests):
+            queues |= instructor_queues(db_session, user_id, writable)
     else:
         groups, queues = writable, set()
     if not groups and not queues:
@@ -105,7 +113,14 @@ def route(db_session, user_id: int | None, uid: str, event) -> list[Delivery] | 
         is_new = _keep(db_session, event["uid"], kind, user_id, groups | queues, cot)
         if not is_new and not any(i.user_id == user_id for i in _find(db_session, [event["uid"]])):
             return []  # someone else's
-    deliveries = _deliver(groups, queues, cot, uid) if is_new else []
+    deliveries = []
+    if is_new and kind == "chat" and event.find("__chat", id=ROOM):
+        # In that room, a reply from iTAK would go to all of someone's teams
+        deliveries = _deliver(groups, set(), cot, uid)
+        for queue in sorted(queues):
+            deliveries += _deliver(set(), {queue}, _as_direct(cot, queue.split(".", 1)[1]), uid)
+    elif is_new:
+        deliveries = _deliver(groups, queues, cot, uid)
     if event.find("__skitak"):
         # The SkiTAK app shows a message as sent once its own copy comes back
         deliveries += _deliver(set(), {phone_queue(user_id, uid)}, cot, SERVER_UID)
@@ -136,9 +151,35 @@ def writable_teams(db_session, user_id: int) -> list[dict[str, str]]:
         """),
         {"prefix": GROUP_PREFIX, "groups": list(groups)},
     ).mappings()]
+    if instructor_queues(db_session, user_id, groups):
+        teams.append({"id": INSTRUCTORS, "name": "Instructors", "color": "White"})
     if NO_TEAM in groups:  # only admins can write to it
         teams.append({"id": "", "name": "Everyone", "color": "White"})
     return teams or [{"id": EVERYONE, "name": "Admins", "color": "White"}]
+
+
+def _people(db_session) -> list:
+    """Everyone with a phone or the website: their account's ID, name and phones' IDs."""
+    return db_session.execute(text(f"""
+        SELECT u.id, COALESCE(c.display_name, u.username) AS name, array_agg(p.uid) AS uids
+        FROM {PHONES} p
+        JOIN "user" u ON u.id = p.user_id AND u.active
+        LEFT JOIN skitak_clients c ON c.callsign = u.username
+        GROUP BY u.id, c.display_name, u.username
+        ORDER BY lower(COALESCE(c.display_name, u.username))
+    """)).all()
+
+
+def _as_direct(cot: str, phone: str) -> str:
+    """The same message, for a TAK app to show as a chat with its sender."""
+    event = BeautifulSoup(cot, "xml").event
+    chat, group = event.find("__chat"), event.find("chatgrp")
+    chat["id"] = chat["chatroom"] = phone
+    if group:
+        group["id"] = group["uid1"] = phone
+    if event.remarks:
+        event.remarks["to"] = phone
+    return str(event)
 
 
 def _kind(event, uid: str) -> str | None:
@@ -257,13 +298,13 @@ def _event(uid: str, kind: str, detail: str, lat: float = 0, lon: float = 0) -> 
     )
 
 
-def _dest(group: str) -> str:
-    return f"<marti><dest group={quoteattr(group)}/></marti>" if group else ""
+def dest(group: str = "", phones: tuple[str, ...] | list[str] = ()) -> str:
+    dests = [f"<dest group={quoteattr(group)}/>"] if group else [f"<dest uid={quoteattr(p)}/>" for p in phones]
+    return f"<marti>{''.join(dests)}</marti>" if dests else ""
 
 
-def chat_event(uid: str, callsign: str, body: str, group: str) -> str:
-    """A message in the room every TAK app has."""
-    room, message_id = "All Chat Rooms", str(uuid.uuid4())
+def chat_event(uid: str, callsign: str, body: str, dest: str) -> str:
+    room, message_id = ROOM, str(uuid.uuid4())
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     return _event(f"GeoChat.{uid}.{room}.{message_id}", "b-t-f", (
         f'<__chat parent="RootContactGroup" groupOwner="false" messageId="{message_id}"'
@@ -271,39 +312,50 @@ def chat_event(uid: str, callsign: str, body: str, group: str) -> str:
         f'<chatgrp uid0={quoteattr(uid)} uid1="{room}" id="{room}"/></__chat>'
         f'<link uid={quoteattr(uid)} type="a-f-G-U-C" relation="p-p"/>'
         f'<remarks source={quoteattr(f"BAO.F.SkiTAK.{uid}")} to="{room}" time="{now}">'
-        f"{escape(body)}</remarks>{_dest(group)}"
+        f"{escape(body)}</remarks>{dest}"
     ))
 
 
-def point_event(uid: str, callsign: str, name: str, lat: float, lon: float, group: str) -> str:
+def point_event(uid: str, callsign: str, name: str, lat: float, lon: float, dest: str) -> str:
     """A yellow spot marker."""
     return _event(str(uuid.uuid4()), "b-m-p-s-m", (
         f"<contact callsign={quoteattr(name)}/>"
         f'<link uid={quoteattr(uid)} type="a-f-G-U-C" parent_callsign={quoteattr(callsign)} relation="p-p"/>'
         '<color argb="-256"/><usericon iconsetpath="COT_MAPPING_SPOTMAP/b-m-p-s-m/-256"/>'
-        f"<archive/>{_dest(group)}"
+        f"<archive/>{dest}"
     ), lat, lon)
 
 
 # ── The website ───────────────────────────────────────────────────────────
-# Shows what admins' phones are sent, so never other people's direct messages.
+# Shows what admins' phones are sent and this account's own direct messages, but
+# never other people's.
 
 @bp.get("")
 @admin_required
 def list_shared():
     teams = writable_teams(db.session, current_user.id)
+    people = _people(db.session)
     names = {t["id"]: t["name"] for t in teams}
+    names |= {phone_queue(p.id, uid): p.name for p in people for uid in p.uids}
+    own_phones = {phone_queue(p.id, uid) for p in people if p.id == current_user.id for uid in p.uids}
     items = []
-    for row in _kept(db.session, {EVERYONE}, current_user.id):
+    for row in _kept(db.session, {EVERYONE} | own_phones, current_user.id):
         event = ET.fromstring(row.cot)
         item = {
             "uid": row.uid,
             "kind": row.kind,
             "sender": row.display_name or row.username,
             "own": row.user_id == current_user.id,
-            "teams": [names[g] for g in row.audience if g in names],
+            "sender_id": _person_id(row.user_id),
+            "to": sorted({names[a] for a in row.audience if a in names}),
             "sent_at": row.sent_at.isoformat(),
         }
+        if event.find(f"detail/marti/dest[@group='{INSTRUCTORS}']") is not None:
+            item["to"] = ["Instructors"]
+        elif NO_TEAM in row.audience:
+            item["to"] = ["Everyone"]
+        elif EVERYONE not in row.audience and not item["own"]:
+            item["to"] = ["you"]
         if row.kind == "chat":
             item["text"] = event.findtext("detail/remarks", "")
         else:
@@ -311,30 +363,41 @@ def list_shared():
             item["text"] = (contact is not None and contact.get("callsign")) or "Point"
             item["lat"], item["lon"] = float(point.get("lat")), float(point.get("lon"))
         items.append(item)
-    return jsonify({"teams": teams, "items": items})
+    return jsonify({
+        "teams": teams,
+        "people": [{"id": _person_id(p.id), "name": p.name} for p in people if p.id != current_user.id],
+        "items": items,
+    })
+
+
+def _person_id(user_id: int) -> str:
+    """Can't be taken for a team's ID."""
+    return f"person-{user_id}"
 
 
 @bp.post("")
 @admin_required
 def share():
-    """Send a message ({text}) or a point ({name, lat, lon}) to a team, or to everyone."""
+    """Send a message ({text}) or a point ({name, lat, lon}) to any of the choices above."""
     body = request.get_json(force=True)
     if not isinstance(body, dict):
         return jsonify({"error": "Expected a JSON object"}), 400
-    group = body.get("team", "")
-    if group not in {t["id"] for t in writable_teams(db.session, current_user.id)}:
-        return jsonify({"error": "Team not found"}), 404
+    choices = {t["id"]: dest(t["id"]) for t in writable_teams(db.session, current_user.id)}
+    choices |= {_person_id(p.id): dest(phones=p.uids) for p in _people(db.session)}
+    to = body.get("to")
+    if not isinstance(to, str) or to not in choices:
+        return jsonify({"error": "Nobody to send that to"}), 404
     uid, callsign = f"SKITAK-WEB-{current_user.id}", current_user.username
 
     if "text" in body:
         message, limit = _clean(body["text"]), MAX_TEXT_LENGTH
-        event = chat_event(uid, callsign, message, group)
+        event = chat_event(uid, callsign, message, choices[to])
     else:
         message, limit = _clean(body.get("name")), MAX_NAME_LENGTH
         lat, lon = body.get("lat"), body.get("lon")
         if not _is_place(lat, lon):
             return jsonify({"error": "lat and lon must be a place on the map"}), 400
-        event = point_event(uid, callsign, message, float(lat), float(lon), group)
+        event = point_event(uid, callsign, message, float(lat), float(lon), choices[to])
     if not 0 < len(message) <= limit:
         return jsonify({"error": f"Must be 1-{limit} characters"}), 400
 
@@ -346,7 +409,7 @@ def share():
 @admin_required
 def remove_point(uid: str):
     for item in _find(db.session, [uid]):
-        if item.kind == "point" and EVERYONE in item.audience:
+        if item.kind == "point" and (EVERYONE in item.audience or item.user_id == current_user.id):
             _publish(_remove(db.session, item))
             return jsonify({"status": "removed"})
     return jsonify({"error": "Point not found"}), 404
