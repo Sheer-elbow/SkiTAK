@@ -17,6 +17,9 @@ struct MapScreen: View {
 
     @State private var selection: MapSelection?
     @State private var cameraMove: CameraMove?
+    @State private var camera = MapCamera()
+    @State private var is3D = false
+    @State private var has3DFailed = false
     @State private var hasFoundSelf = false
     @State private var isShowingChat = false
     @State private var isShowingLayers = false
@@ -27,17 +30,26 @@ struct MapScreen: View {
         ZStack {
             // Redrawn regularly so that old positions fade by themselves
             TimelineView(.periodic(from: .now, by: 15)) { timeline in
-                GroupMapView(
+                let map = GroupMapView(
                     base: base,
                     overlays: overlays,
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
                     points: shared.points,
                     ownPosition: ownPosition,
+                    camera: camera,
                     cameraMove: cameraMove,
                     now: timeline.date,
                     selection: $selection
                 )
+                if is3D {
+                    Map3DView(map: map) {
+                        is3D = false
+                        has3DFailed = true
+                    }
+                } else {
+                    map
+                }
             }
             .ignoresSafeArea()
 
@@ -126,6 +138,15 @@ struct MapScreen: View {
         VStack(spacing: 0) {
             mapButton("square.3.layers.3d", "Map layers") { isShowingLayers = true }
             Divider()
+            Button {
+                is3D.toggle()
+                has3DFailed = false
+            } label: {
+                Text(is3D ? "2D" : "3D").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+            }
+            .foregroundStyle(.primary)
+            .accessibilityLabel(is3D ? "Show flat map" : "Show in 3D")
+            Divider()
             mapButton("cloud.snow", "Weather and avalanche") { isShowingConditions = true }
             Divider()
             mapButton("location", "Show my position") {
@@ -172,6 +193,9 @@ struct MapScreen: View {
             } label: {
                 notice("SOS from \(alert.callsign). Tap to see where.", on: .red)
             }
+        }
+        if has3DFailed {
+            Button { has3DFailed = false } label: { notice("The 3D map stopped, so this is the flat one.", on: .orange) }
         }
         if let error = deepLinkHandler.enrollmentError {
             notice(error, on: .orange)

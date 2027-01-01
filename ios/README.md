@@ -7,6 +7,8 @@ What it does today:
 
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
+- **3D**: a button raises the mountains around Tignes and the Milky Way. The
+  heights are in the app, so only the map pictures need a signal
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
@@ -82,6 +84,14 @@ web dashboard's (`dashboard/src/components/map/mapLayers.ts`); change both
 together. Heights come straight from IGN, France's mapping agency, and from
 Regione Piemonte for Italy, with no key.
 
+MapLibre Native can't draw 3D ground on iPhones yet. `Map/Map3DView` shows
+MapLibre's web version instead, from files in `Resources/map3d`: `maplibre-gl.js`
+and `.css` are copied from the version the dashboard uses, so copy them again when
+that is updated. The page can reach only the map services and its own files. When
+an iPhone release has 3D ground, both can go. The heights are in
+`dashboard/public/heights`, shared with the website and made by
+`ios/tools/map-heights.py`. Outside them, the ground is flat.
+
 The avalanche bulletin comes straight from AINEVA, Italy's avalanche service, and
 forecasts from Open-Meteo, which is free for non-commercial use. Neither needs a
 key. Météo-France's bulletin does, and its open archive is a day late.
@@ -119,6 +129,7 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
   collected when it next connects.
 - iTAK and TAK Aware can't choose a team: what they send to All Chat Rooms goes
   to every team the sender is in.
+- 3D uses more battery than the flat map, so the app always starts flat.
 - Slope is averaged over 25 m, so short steep steps can be missed.
 - The offline queue keeps the latest 500 positions, about 8 minutes of fast
   skiing. Older ones are dropped.

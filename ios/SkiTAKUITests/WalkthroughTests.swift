@@ -40,6 +40,7 @@ final class WalkthroughTests: XCTestCase {
 
         chatAndShareAPoint()
         chooseLayers()
+        showIn3D(as: "tignes")
         lookUpAPoint(named: "height-and-slope")
         visitItaly()
         readConditions()
@@ -121,6 +122,27 @@ final class WalkthroughTests: XCTestCase {
         picture("french-map-with-slopes")
     }
 
+    private func showIn3D(as name: String) {
+        app.buttons["Show in 3D"].tap()
+        let map = app.webViews["map-3d"]
+        XCTAssertTrue(map.waitForExistence(timeout: 20))
+        // It goes back to the flat map by itself if 3D can't start
+        XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40))
+        pause(12)
+        picture(name + "-3d")
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)).press(
+            forDuration: 0.1, thenDragTo: map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        )
+        pause(6)
+        picture(name + "-3d-moved")
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Show flat map"].tap()
+        XCTAssertTrue(app.otherElements["map"].firstMatch.waitForExistence(timeout: 20))
+    }
+
     private func visitItaly() {
         app.buttons["Map layers"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OpenTopoMap'")).firstMatch.tap()
@@ -129,6 +151,7 @@ final class WalkthroughTests: XCTestCase {
         italy.tap()
         pause(8)
         picture("milky-way")
+        showIn3D(as: "milky-way")
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)

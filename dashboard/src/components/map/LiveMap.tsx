@@ -11,7 +11,9 @@ import {
   BASE_LAYERS,
   DEFAULT_BASE_LAYER,
   DEFAULT_OVERLAYS,
+  GROUND,
   OVERLAYS,
+  RELIEF,
   SLOPE_LEGEND,
   baseLayerId,
   buildStyle,
@@ -20,12 +22,16 @@ import {
   type Overlay,
 } from './mapLayers'
 
+// Markers must still be easy to see when a mountain is in the way
+const BEHIND_A_HILL = '0.6'
+
 export function LiveMap() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<Record<string, maplibregl.Marker>>({})
   const [activeLayer, setActiveLayer] = useState<BaseLayer>(DEFAULT_BASE_LAYER)
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const [is3D, setIs3D] = useState(false)
   const [showLayers, setShowLayers] = useState(false) // phones only; larger screens always show them
 
   const clients = useStore((s) => s.clients)
@@ -111,7 +117,21 @@ export function LiveMap() {
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
       setVisible(overlayLayerId(id), overlays[id])
     }
-  }, [activeLayer, overlays])
+    // Not with slope angles: shading would change their colours
+    setVisible(RELIEF, is3D && !overlays.slopes)
+  }, [activeLayer, overlays, is3D])
+
+  // ── 3D ground ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const m = map.current
+    if (!m || (!is3D && !m.getTerrain())) return
+    m.setTerrain(is3D ? { source: GROUND } : null)
+    const tilt = () => m.easeTo({ pitch: is3D ? 60 : 0 })
+    if (!is3D) return void tilt()
+    // Once the heights are here; before that, the view would be from inside the mountain
+    m.once('idle', tilt)
+    return () => void m.off('idle', tilt)
+  }, [is3D])
 
   // ── Update client markers ────────────────────────────────────────────────
   useEffect(() => {
@@ -140,7 +160,7 @@ export function LiveMap() {
         const el = createMarkerElement(client.callsign, color, isSelected, isOffline)
         el.addEventListener('click', () => selectClient(client.uid))
 
-        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        markers.current[client.uid] = new maplibregl.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: BEHIND_A_HILL })
           .setLngLat([lon, lat])
           .setPopup(
             new maplibregl.Popup({ offset: 25 }).setHTML(`
@@ -164,7 +184,7 @@ export function LiveMap() {
       el.style.backgroundColor = poi.type === 'emergency' ? '#ef4444' : '#f59e0b'
       el.textContent = poi.type === 'emergency' ? '🆘' : '📍'
       el.title = poi.name
-      new maplibregl.Marker({ element: el })
+      new maplibregl.Marker({ element: el, opacityWhenCovered: poi.type === 'emergency' ? '1' : BEHIND_A_HILL })
         .setLngLat([poi.location.lon, poi.location.lat])
         .setPopup(new maplibregl.Popup().setHTML(
           `<strong>${escapeHtml(poi.name)}</strong>${poi.description ? `<p>${escapeHtml(poi.description)}</p>` : ''}`,
@@ -196,6 +216,7 @@ export function LiveMap() {
         .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popup))
         .addTo(m)
     })
+    pins.forEach((pin) => pin.setOpacity('1', BEHIND_A_HILL))
     return () => pins.forEach((pin) => pin.remove())
   }, [shared])
 
@@ -241,6 +262,14 @@ export function LiveMap() {
 
       {/* Layer switchers — behind a button on a phone; otherwise clear of a two-line attribution */}
       <div className="absolute z-10 top-14 sm:top-auto sm:bottom-16 left-3 right-16 sm:right-auto flex flex-col items-start gap-1 pointer-events-none">
+        <div className={layerRow}>
+          <LayerButton
+            label="3D"
+            title="Raise the mountains, around Tignes and the Milky Way. Drag with the right button, or two fingers, to look around"
+            active={is3D}
+            onClick={() => setIs3D(!is3D)}
+          />
+        </div>
         <button
           onClick={() => setShowLayers(!showLayers)}
           aria-expanded={showLayers}

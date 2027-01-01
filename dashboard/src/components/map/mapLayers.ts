@@ -1,4 +1,4 @@
-import type { StyleSpecification } from 'maplibre-gl'
+import type { RasterDEMSourceSpecification, StyleSpecification } from 'maplibre-gl'
 
 export type BaseLayer = 'topo' | 'ign' | 'os-outdoor' | 'satellite'
 export type Overlay = 'slopes' | 'routes' | 'pistes'
@@ -105,6 +105,21 @@ export const SLOPE_LEGEND = [
   { label: 'over 45°', color: '#cb87ba' },
 ]
 
+// Heights, for the 3D view: made by ios/tools/map-heights.py, which says whose
+// they are. The ground is flat outside these bounds.
+const HEIGHTS: RasterDEMSourceSpecification = {
+  type: 'raster-dem',
+  tiles: [`${location.origin}/heights/{z}/{x}/{y}.webp`],
+  encoding: 'terrarium',
+  tileSize: 256,
+  minzoom: 8,
+  maxzoom: 13,
+  bounds: [6.35, 44.7, 7.35, 45.75],
+  attribution: 'Heights © IGN, © Regione Piemonte (CC BY 4.0), <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">others</a>',
+}
+export const GROUND = 'ground'
+export const RELIEF = 'relief'
+
 export const baseLayerId = (id: BaseLayer) => `base-${id}`
 export const overlayLayerId = (id: Overlay) => `overlay-${id}`
 
@@ -117,7 +132,13 @@ export function buildStyle(
   base: BaseLayer = DEFAULT_BASE_LAYER,
   overlays: Record<Overlay, boolean> = DEFAULT_OVERLAYS,
 ): StyleSpecification {
-  const style: StyleSpecification = { version: 8, sources: {}, layers: [] }
+  const style: StyleSpecification = {
+    version: 8,
+    // MapLibre asks for the ground and the shading to have a source each
+    sources: { [GROUND]: HEIGHTS, [RELIEF]: HEIGHTS },
+    layers: [],
+    sky: { 'sky-color': '#7db4e8', 'horizon-color': '#dfeefa', 'sky-horizon-blend': 0.6 },
+  }
 
   const add = (id: string, layer: RasterLayer, visible: boolean) => {
     style.sources[id] = {
@@ -140,6 +161,13 @@ export function buildStyle(
   for (const id of Object.keys(BASE_LAYERS) as BaseLayer[]) {
     add(baseLayerId(id), BASE_LAYERS[id], id === base)
   }
+  style.layers.push({
+    id: RELIEF,
+    type: 'hillshade',
+    source: RELIEF,
+    layout: { visibility: 'none' },
+    paint: { 'hillshade-exaggeration': 0.35 },
+  })
   for (const id of Object.keys(OVERLAYS) as Overlay[]) {
     add(overlayLayerId(id), OVERLAYS[id], overlays[id])
   }
