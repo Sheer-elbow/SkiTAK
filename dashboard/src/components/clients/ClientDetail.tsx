@@ -14,10 +14,11 @@ interface Props {
 
 export function ClientDetail({ client, onClose, onDeleted }: Props) {
 
-  const { data } = useQuery({
+  // The list's copy has no sessions, so show it only until the full record arrives
+  const { data = client, isError } = useQuery({
     queryKey: ['client', client.id],
     queryFn: () => clientsApi.get(client.id),
-    initialData: client,
+    placeholderData: client,
   })
 
   const [deleting, setDeleting] = useState(false)
@@ -86,10 +87,14 @@ export function ClientDetail({ client, onClose, onDeleted }: Props) {
           {/* Session history */}
           <Section title="Session history">
             {!data.sessions?.length ? (
-              <p className="text-sm text-gray-500">No sessions yet.</p>
+              <p className="text-sm text-gray-500">
+                {data.sessions
+                  ? 'No finished sessions yet.'
+                  : isError ? 'Could not load the sessions. Please try again.' : 'Loading…'}
+              </p>
             ) : (
               <div className="space-y-2">
-                {data.sessions!.map((s) => (
+                {data.sessions.map((s) => (
                   <SessionRow key={s.id} session={s} />
                 ))}
               </div>
@@ -186,7 +191,7 @@ function SessionRow({ session }: { session: SessionSummary }) {
         </div>
         <div className="text-right ml-3 flex-shrink-0">
           {session.distance_km != null && (
-            <p className="text-sm font-medium">{session.distance_km.toFixed(1)} km</p>
+            <p className="text-sm font-medium">{Number(session.distance_km).toFixed(1)} km</p>
           )}
           {session.max_speed_kph != null && (
             <p className="text-xs text-gray-500">{session.max_speed_kph.toFixed(0)} km/h max</p>
