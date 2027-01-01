@@ -32,7 +32,7 @@ export interface SessionSummary {
   ended_at: string | null
   team_name: string
   team_color: string
-  distance_km: number | null
+  distance_km: string | number | null // the server sends its decimals as text
   max_speed_kph: number | null
 }
 
