@@ -81,6 +81,8 @@ final class AppModel: ObservableObject {
             )
         }
 
+        shared.onMissingPictures = { [weak cot] in cot?.catchUp(pictures: $0) }
+
         // Joining a server empties the queue. An SOS that hadn't gone still
         // has to, so send it to the new group with the next fix.
         cot.$configuration
@@ -153,13 +155,13 @@ final class AppModel: ObservableObject {
         share(CoTBuilder.messageEvent(text, to: recipient, callsign: callsign), to: recipient)
     }
 
-    func sharePoint(_ name: String, latitude: Double, longitude: Double, with team: ShareStore.Team) {
+    func sharePoint(_ name: String, latitude: Double, longitude: Double, icon: String?, with team: ShareStore.Team) {
         guard let callsign = cot.configuration?.callsign else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ShareStore.maxNameLength)
         share(CoTBuilder.pointEvent(
             name: name.isEmpty ? "Point" : String(name),
             at: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-            to: team, callsign: callsign
+            icon: icon, to: team, callsign: callsign
         ), to: .team(team))
     }
 

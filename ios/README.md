@@ -12,7 +12,8 @@ What it does today:
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
-  TAK Aware and the website. The last 7 days stay on the phone, to read without signal
+  TAK Aware and the website. Points have the same
+  icons in each. The last 7 days stay on the phone, to read without signal
 - **Height and slope** of any point you tap, in France and in Piedmont, Italy
 - **Avalanche bulletin** for the Italian side of the Milky Way, in English, with
   its dates. For Tignes and Val d'Isère it links to Météo-France for now

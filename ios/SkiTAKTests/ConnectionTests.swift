@@ -134,6 +134,7 @@ final class ConnectionTests: XCTestCase {
 
         // The server sends what this phone missed as soon as it connects
         wait { shared.teams.count == 2 && shared.messages.count == 1 && shared.points.count == 1 }
+        wait { shared.picture(shared.iconChoices.first?.path) != nil }
         model.sendMessage("On my way", to: .team(shared.teams[0]))
         XCTAssertEqual(shared.messages.last?.isConfirmed, false)
         wait { shared.messages.last?.isConfirmed == true }

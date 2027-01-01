@@ -21,7 +21,7 @@ skitak = "skitak.plugin:SkiTAKPlugin"
 include = ["skitak*"]
 
 [tool.setuptools.package-data]
-skitak = ["*.sql"]
+skitak = ["*.sql", "icons/*.png"]
 
 [tool.ruff]
 line-length = 100

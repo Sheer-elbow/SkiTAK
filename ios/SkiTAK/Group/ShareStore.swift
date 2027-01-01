@@ -12,6 +12,12 @@ final class ShareStore: ObservableObject {
         let name: String
     }
 
+    /// A picture for a point, from a set that every TAK app has
+    struct Icon: Codable, Hashable {
+        let path: String
+        let name: String
+    }
+
     /// Who to send to: a team or other choice from the server, or one person by their phone's ID
     enum Recipient: Hashable {
         case team(Team)
@@ -41,6 +47,9 @@ final class ShareStore: ObservableObject {
         let time: Date
         let latitude: Double
         let longitude: Double
+        /// A picture's path, or nil for a spot in this colour
+        let icon: String?
+        let argb: Int?
         let isOwn: Bool
         /// The server has it. False only for this phone's own.
         var isConfirmed: Bool
@@ -58,6 +67,9 @@ final class ShareStore: ObservableObject {
     private struct Saved: Codable {
         var teams: [Team] = []
         var items: [Item] = []
+        // Optional, or what an older version of the app saved couldn't be read
+        var iconChoices: [Icon]?
+        var pictures: [String: Data]?
     }
 
     static let maxMessageLength = 250
@@ -71,6 +83,10 @@ final class ShareStore: ObservableObject {
     /// Called for each new item from someone else, unless it is old
     var onNew: ((Item) -> Void)?
 
+    /// Called with the paths of pictures to ask the server for
+    var onMissingPictures: (([String]) -> Void)?
+    private var askedFor: Set<String> = []
+
     private let ownUID: String
     private let file: URL
 
@@ -82,9 +98,12 @@ final class ShareStore: ObservableObject {
     }
 
     var teams: [Team] { saved.teams }
+    var iconChoices: [Icon] { saved.iconChoices ?? [] }
     var messages: [Item] { saved.items.filter { $0.kind == .message }.sorted { $0.time < $1.time } }
     var points: [Item] { saved.items.filter { $0.kind == .point } }
     var unreadCount: Int { saved.items.filter { $0.kind == .message && !$0.isRead }.count }
+
+    func picture(_ path: String?) -> Data? { path.flatMap { saved.pictures?[$0] } }
 
     func item(_ id: String) -> Item? { saved.items.first { $0.id == id } }
 
@@ -99,7 +118,8 @@ final class ShareStore: ObservableObject {
     func receive(_ xml: String) {
         guard let event = CoTEvent.parse(xml) else { return }
         if event.type == CoTBuilder.syncType {
-            caughtUp(event)
+            if event.pictures.isEmpty { caughtUp(event) }
+            else { saved.pictures = (saved.pictures ?? [:]).merging(event.pictures) { $1 } }
         } else if event.type == "t-x-d-d" {
             if saved.items.contains(where: { event.linkedUIDs.contains($0.id) }) {
                 saved.items.removeAll { event.linkedUIDs.contains($0.id) }
@@ -107,12 +127,21 @@ final class ShareStore: ObservableObject {
         } else {
             add(event, isConfirmed: true)
         }
+        // The server sends 50 at a time. Its answer comes back here, and asks for more.
+        let missing = Set(iconChoices.map(\.path) + points.compactMap(\.icon))
+            .subtracting((saved.pictures ?? [:]).keys).subtracting(askedFor).prefix(50)
+        if !missing.isEmpty {
+            askedFor.formUnion(missing)
+            onMissingPictures?(Array(missing))
+        }
     }
 
     /// The server's list of teams, and of the points that still exist
     private func caughtUp(_ event: CoTEvent) {
         var new = saved
         new.teams = event.teams
+        new.iconChoices = event.iconChoices
+        askedFor = []  // this may be a new connection
         new.items.removeAll { $0.kind == .point && $0.isConfirmed && !event.itemUIDs.contains($0.id) }
         saved = new
     }
@@ -139,6 +168,7 @@ final class ShareStore: ObservableObject {
             sender: event.creator ?? "Someone", senderUID: event.creatorUID,
             teamID: event.destinationGroup, isDirect: event.isDirect, time: event.time,
             latitude: event.coordinate?.latitude ?? 0, longitude: event.coordinate?.longitude ?? 0,
+            icon: kind == .point ? event.icon : nil, argb: event.argb,
             isOwn: isOwn, isConfirmed: isConfirmed, isRead: isOwn || isShowingChat,
             xml: xml ?? known?.xml, recipient: recipient ?? known?.recipient
         )
