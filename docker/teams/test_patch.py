@@ -4,14 +4,19 @@ Exercises the patched methods without the production app, database or RabbitMQ.
 """
 import ast
 import json
+import re
 import sys
+import threading
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+from xml.etree.ElementTree import ParseError, fromstring
 
 from bs4 import BeautifulSoup
+from pika.adapters.select_connection import IOLoop
+from skitak import phone_connection
 from skitak.direct_messages import phone_queue
 from skitak.sharing import Delivery, send
 
@@ -95,6 +100,53 @@ class PhoneQueues(unittest.TestCase):
         self.assertEqual(channel.basic_consume.call_args.kwargs["arguments"], {"x-priority": 1234})
         self.assertEqual(phone.eud.callsign, "cot_parser (2)")  # recorded under a free name
         self.assertEqual(phone.callsign, "cot_parser")  # still shown under the name it chose
+
+
+class Listening(unittest.TestCase):
+    """OTS may only use RabbitMQ from the thread that runs pika's loop."""
+
+    def setUp(self):
+        self.loop, self.handled = IOLoop(), []
+        self.thread = threading.Thread(target=self.loop.start, daemon=True)
+        self.thread.start()
+
+        def close():
+            self.handled.append(("closed", threading.current_thread()))
+            self.loop.stop()
+
+        self.phone = NS(
+            shutdown=False, logger=MagicMock(), iothread=self.thread, close_connection=close,
+            rabbit_connection=NS(ioloop=self.loop), request=MagicMock(),
+            handle_cot=lambda cot: self.handled.append((cot, threading.current_thread())),
+        )
+        self.phone.request.recv.side_effect = [b"<event>SOS</event>", b""]
+        self.handle = load("eud_handler/EudHandler.py", "handle", dict(
+            re=re, fromstring=fromstring, ParseError=ParseError,
+            in_pika_thread=phone_connection.in_pika_thread,
+        ))
+
+    def test_an_sos_is_passed_on_in_pikas_thread(self):
+        self.handle(self.phone)
+        self.assertEqual(self.handled, [("<event>SOS</event>", self.thread), ("closed", self.thread)])
+
+    def test_a_phone_is_dropped_if_pika_has_stalled(self):
+        stalled = threading.Event()
+        self.addCleanup(self.loop.add_callback_threadsafe, self.loop.stop)
+        self.addCleanup(stalled.set)
+        self.loop.add_callback_threadsafe(stalled.wait)
+        # OTS runs each phone in a process of its own, which an error ends
+        with patch.object(phone_connection, "TIMEOUT", 0.1), self.assertRaises(TimeoutError):
+            self.handle(self.phone)
+
+    def test_a_phone_is_dropped_when_rabbitmq_hangs_up(self):
+        load("eud_handler/EudHandler.py", "on_channel_close",
+             {"Channel": None, "hang_up": phone_connection.hang_up})(
+            NS(logger=MagicMock(), callsign="A", rabbit_connection=None, request=self.phone.request), None, None)
+        self.phone.request.shutdown.assert_called_once()
+
+        publish = load("eud_handler/EudHandler.py", "publish_cot", {})
+        with self.assertRaises(ConnectionError):  # rather than lose it quietly
+            publish(NS(rabbit_channel=NS(is_open=False)), "<event/>")
 
 
 if __name__ == "__main__":

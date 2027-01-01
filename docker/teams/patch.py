@@ -1,8 +1,8 @@
 """Make stock OpenTAKServer 1.8.4 keep each phone's messages private to it, and
 pass on team chat and shared points as SkiTAK decides, and tell a phone that
-reconnects about an SOS it missed.
+reconnects about an SOS it missed, and not lose what a connected phone sends.
 
-See server/skitak/direct_messages.py, sharing.py and sos.py for why.
+See server/skitak/direct_messages.py, sharing.py, sos.py and phone_connection.py for why.
 """
 import re
 import sys
@@ -41,12 +41,64 @@ class CoTController:
                 """if event.attrs["type"] == "t-x-d-d" and not event.find("__forcedelete"):""")
 
 
+def patch_connection(source):
+    """Only use RabbitMQ from pika's thread, and disconnect a phone that can't be heard."""
+    for call in """self.handle_cot(c + "</event>")""", """self.handle_auth(c + "</auth>")""":
+        source = swap(source, call, f"in_pika_thread(self.rabbit_connection.ioloop, {call.replace('(', ', ', 1)}")
+    source = swap(source, """            cot = ""
+
+        self.close_connection()
+""", """            cot = ""
+
+        if self.iothread.is_alive():
+            self.rabbit_connection.ioloop.add_callback_threadsafe(self.close_connection)
+            self.iothread.join(10)  # it ends once RabbitMQ has everything
+        else:
+            self.close_connection()
+""")
+    # A phone that is heard before the channel is open never gets a queue
+    source = swap(source, """            self.rabbit_channel: Channel | None = None
+""", """            self.rabbit_channel: Channel | None = None
+            self.rabbit_ready = Event()
+""")
+    source = swap(source, """            self.logger.error("Failed to connect to rabbitmq: {}".format(e))
+            return
+""", """            self.logger.error("Failed to connect to rabbitmq: {}".format(e))
+            raise
+        if not self.rabbit_ready.wait(10):
+            raise ConnectionError("No answer from RabbitMQ, disconnecting the phone")
+""")
+    source = swap(source, """        self.cached_messages.clear()
+""", """        self.cached_messages.clear()
+        self.rabbit_ready.set()
+""")
+    source = swap(source, """            self.cached_messages.append(event)
+            self.logger.error("RabbitMQ channel is closed, not publishing cot")
+            return
+""", """            raise ConnectionError("RabbitMQ channel is closed, disconnecting the phone")
+""")
+    # Raising here would stop pika before RabbitMQ has everything
+    source = swap(source, """            self.request.shutdown(SHUT_RDWR)
+            self.request.close()
+""", """            hang_up(self.request)
+""")
+    return swap(source, """        self.shutdown = True
+        # self.request.shutdown(socket.SHUT_RDWR)
+        # self.sock.close()
+""", """        self.shutdown = True
+        hang_up(self.request)  # so that the phone connects again now
+""")
+
+
 def patch_handler(source):
     """Name a phone's queue after its account, let one person have several phones, and
     tell a phone about SOSs it missed."""
+    source = patch_connection(source)
     source = swap(source, "class EudHandler", """import time  # noqa: E402
+from threading import Event  # noqa: E402
 
 from skitak.direct_messages import phone_queue, record_name  # noqa: E402
+from skitak.phone_connection import hang_up, in_pika_thread  # noqa: E402
 from skitak.sos import tell_phone  # noqa: E402
 
 
