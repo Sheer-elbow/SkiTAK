@@ -124,7 +124,7 @@ def catch_up(sos_open):
 
 
 ROUTE = ElementTree.fromstring(
-    '<route id="0a000000-0000-4000-8000-000000000001" v="1" name="Morning loop" by="SwiftHare22" to="Family"'
+    f'<route id="0a000000-0000-4000-8000-000000000001" v="{time.time_ns() // 10**6}" name="Morning loop" by="SwiftHare22" to="Family"'
     ' own="0" public="0" line="45.4590,6.8975,2100 45.4575,6.9000,2150 45.4580,6.9040,2200"/>')
 
 
@@ -132,7 +132,7 @@ def change_route(event, routes):
     """What server/skitak/routes.py does with a route that the phone saves or deletes."""
     for saved in event.iter("save"):
         route = ElementTree.Element("route", {
-            **saved.attrib, "v": str(len(routes) + 1), "by": CALLSIGN, "own": "1",
+            **saved.attrib, "v": str(time.time_ns() // 10**6), "by": CALLSIGN, "own": "1",
             "to": "Family" if saved.find("team") is not None else ""})
         route.extend(saved)
         routes[saved.get("id")] = route

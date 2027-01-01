@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 
 import pytest
@@ -65,6 +66,8 @@ def sees(session):
 def test_who_sees_each_kind_of_route(session, app_phones):
     blue = group(app_phones.blue)
     save(session, "Ann", "mine")
+    [mine] = routes.visible(session, user_id(session, "Ann"))
+    assert abs(mine["version"] / 1000 - time.time()) < 60  # the app shows it as a date
     assert sees(session) == {**dict.fromkeys(EVERYONE, set()), "Ann": {"mine"}}
     save(session, "Ann", "team", blue)
     save(session, "Ann", "person", to=["Bob"])
