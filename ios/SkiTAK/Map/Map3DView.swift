@@ -1,7 +1,11 @@
 import CoreLocation
+import OSLog
 import SQLite3
 import SwiftUI
 import WebKit
+
+/// What happened, never where
+private let logger = Logger(subsystem: "io.skitak.app", category: "3D")
 
 /// The same map on raised ground. MapLibre can't do this on iPhones yet, so this
 /// shows its web version, from files in the app (Resources/map3d). Once an iPhone
@@ -21,7 +25,15 @@ struct Map3DView: UIViewRepresentable {
         settings.applicationNameForUserAgent = "SkiTAK"  // OpenStreetMap asks apps to say who they are
         settings.setURLSchemeHandler(Map3DFiles(), forURLScheme: Map3DFiles.scheme)
         settings.userContentController.add(context.coordinator, name: "map")
+        #if DEBUG
+        // Shows in the log whether a tap that got no answer reached the page
+        settings.userContentController.addUserScript(WKUserScript(
+            source: "addEventListener('pointerdown', () => webkit.messageHandlers.map.postMessage({ kind: 'touched' }), true)",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true
+        ))
+        #endif
         let web = WKWebView(frame: .zero, configuration: settings)
+        logger.notice("opening")
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.scrollView.isScrollEnabled = false
@@ -64,6 +76,7 @@ struct Map3DView: UIViewRepresentable {
         private func fail() {
             guard !isFinished else { return }
             isFinished = true
+            logger.notice("stopped")
             view.onFailure()
         }
 
@@ -89,6 +102,7 @@ struct Map3DView: UIViewRepresentable {
                 "style": style, "center": [center.longitude, center.latitude], "zoom": map.camera.zoom ?? 13,
             ], on: web) { [weak self] in
                 self?.isReady = true
+                logger.notice("ready")
                 self?.update(web)
             }
         }
@@ -136,6 +150,7 @@ struct Map3DView: UIViewRepresentable {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
+            logger.notice("told: \(kind, privacy: .public)")
             let map = view.map
             if kind == "marker", let id = body["id"] as? String { return map.tapped(marker: id) }
             guard let latitude = body["lat"] as? Double, let longitude = body["lon"] as? Double else { return }

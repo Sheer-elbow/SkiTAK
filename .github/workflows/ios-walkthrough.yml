@@ -58,7 +58,13 @@ jobs:
           # The recording is over 100 MB; this makes one that is easy to send
           avconvert --source "$RUNNER_TEMP/full.mov" --output walkthrough/walkthrough.mp4 \
             --preset PresetMediumQuality --replace || cp "$RUNNER_TEMP/full.mov" walkthrough/walkthrough.mov
-          grep -qE "^Test Case .*testJoiningSharingAndSOS.* passed" test.log || result=1
+          for name in testJoiningSharingAndSOS testOpening3DAfterARestart; do
+            grep -qE "^Test Case .*$name.* passed" test.log || result=1
+          done
+          echo "What the 3D map did:"
+          xcrun simctl spawn "$DEVICE" log show --last 30m --style compact \
+            --predicate 'subsystem == "io.skitak.app"' || true
+          grep -E "^Test Case|: error:" test.log || true
           exit "$result"
       - name: What the server received
         if: always()

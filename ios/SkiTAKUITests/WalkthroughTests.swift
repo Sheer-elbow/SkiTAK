@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// Uses the app as a new member of a group would: joining, the map, chat, routes, an SOS, saving a picture of each screen. Needs
@@ -92,6 +93,38 @@ final class WalkthroughTests: XCTestCase {
         sharing.switches.firstMatch.exists ? sharing.switches.firstMatch.tap() : sharing.tap()
         XCTAssertTrue(app.staticTexts["Paused"].firstMatch.waitForExistence(timeout: 30))
         picture("paused")
+    }
+
+    /// Runs second, by name, as the same person. 3D has to start from nothing, where the heights may have gaps.
+    func testOpening3DAfterARestart() throws {
+        guard ProcessInfo.processInfo.environment["SKITAK_INVITE"] != nil else {
+            throw XCTSkip("Needs ios/test-server.py")
+        }
+        // For this test only: the area's own map, slope colours on, and sharing, which the first test paused
+        app.launchArguments = [
+            "-skitak.map.base", "", "-skitak.map.slopes", "<true/>", "-skitak.sharing", "<true/>",
+        ]
+        for (name, latitude, longitude, isInUK) in [
+            ("cairn-gorm", 57.1166, -3.6436, true), ("ben-nevis", 56.7969, -5.0036, true),
+            ("tignes", 45.4680, 6.9058, false),
+        ] {
+            app.terminate()
+            XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: latitude, longitude: longitude))
+            app.launch()
+            pause(8)
+            app.buttons["Show my position"].tap()  // in case the phone first gave its last place
+            let noColours = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No slope colours'")).firstMatch
+            XCTAssertTrue((isInUK ? noColours : app.staticTexts["over 45°"]).waitForExistence(timeout: 40), name)
+            XCTAssertEqual(noColours.exists, isInUK, name)
+
+            app.buttons["Show in 3D"].tap()
+            let you = app.webViews["map-3d"].images["You"]
+            XCTAssertTrue(you.waitForExistence(timeout: 40), "3D didn't start at \(name): \(app.debugDescription)")
+            pause(35)  // it gives up after 30 seconds if it hasn't really started
+            XCTAssertTrue(you.exists, "3D stopped at \(name)")
+            XCTAssertEqual(noColours.exists, isInUK, name)
+            picture(name + "-3d-after-a-restart")
+        }
     }
 
     private func chatAndShareAPoint() {
@@ -198,7 +231,7 @@ final class WalkthroughTests: XCTestCase {
         picture("french-map-with-slopes")
     }
 
-    private func showIn3D(as name: String) {
+    private func showIn3D(as name: String, tapping places: [(x: Double, y: Double)] = [(0.3, 0.45)]) {
         app.buttons["Show in 3D"].tap()
         let map = app.webViews["map-3d"]
         XCTAssertTrue(map.waitForExistence(timeout: 20))
@@ -206,8 +239,21 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40), "3D didn't start: \(app.debugDescription)")
         pause(12)
         picture(name + "-3d")
-        map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
+        let details = app.descendants(matching: .any)["point-details"]
+        var unanswered: [String] = []
+        for (x, y) in places {
+            if details.exists {
+                app.buttons["Close"].firstMatch.tap()
+                pause(1)
+            }
+            map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            if !details.waitForExistence(timeout: 20) {
+                unanswered.append("\(x), \(y)")
+                picture(name + "-3d-no-answer")
+            }
+        }
+        // The app's log, printed by the workflow, says how far each tap got
+        XCTAssertEqual(unanswered, [], "Taps on the 3D map without an answer")
         XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)).press(
             forDuration: 0.1, thenDragTo: map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
@@ -224,7 +270,7 @@ final class WalkthroughTests: XCTestCase {
         picture("milky-way-piste-map")
         goToItaly(with: "OpenTopoMap")
         picture("milky-way")
-        showIn3D(as: "milky-way")
+        showIn3D(as: "milky-way", tapping: [(0.3, 0.45), (0.7, 0.4), (0.5, 0.5), (0.2, 0.35), (0.8, 0.5), (0.45, 0.3)])
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)
