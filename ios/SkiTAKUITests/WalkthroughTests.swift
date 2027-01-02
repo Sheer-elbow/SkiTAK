@@ -168,17 +168,27 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func visitItaly() {
-        app.buttons["Map layers"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OpenTopoMap'")).firstMatch.tap()
-        let italy = app.buttons["Milky Way (Via Lattea)"]
-        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
-        italy.tap()
-        pause(8)
+        goToItaly(with: "Piste map")
+        picture("milky-way-piste-map")
+        goToItaly(with: "OpenTopoMap")
         picture("milky-way")
         showIn3D(as: "milky-way")
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)
+    }
+
+    private func goToItaly(with map: String) {
+        app.buttons["Map layers"].tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", map)).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 20))
+        choice.tap()
+        let italy = app.buttons["Milky Way (Via Lattea)"]
+        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
+        pause(1)  // a tap while the list still moves only stops it
+        italy.tap()
+        pause(8)
+        XCTAssertFalse(italy.exists, "The layers didn't close")
     }
 
     private func readConditions() {

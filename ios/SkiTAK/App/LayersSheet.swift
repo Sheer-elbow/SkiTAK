@@ -35,7 +35,7 @@ struct LayersSheet: View {
                 } header: {
                     Text("Show on the map")
                 } footer: {
-                    Text("Maps need a signal for now. Areas you have looked at recently may still show without one.")
+                    Text("Without a signal, the piste map shows wherever the others can't load. Pick it above to see only that.")
                 }
                 Section {
                     ForEach(SkiArea.all) { area in

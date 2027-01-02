@@ -22,6 +22,9 @@ struct MapScreen: View {
     @State private var camera = MapCamera()
     @State private var is3D = false
     @State private var has3DFailed = false
+    @State private var canLoadSlopes = true
+    /// A new number makes a new map, in the same place, which asks for every tile again
+    @State private var mapNumber = 0
     @State private var hasFoundSelf = false
     @State private var isShowingChat = false
     @State private var isShowingLayers = false
@@ -50,8 +53,9 @@ struct MapScreen: View {
                         is3D = false
                         has3DFailed = true
                     }
+                    .id(mapNumber)
                 } else {
-                    map
+                    map.id(mapNumber)
                 }
             }
             .ignoresSafeArea()
@@ -64,8 +68,8 @@ struct MapScreen: View {
                 }
                 notices
                 Spacer()
-                if base == MapLayers.osm.id || (is3D && base == MapLayers.topo.id) { OpenStreetMapCredit() }
-                if showsSlopes { SlopeLegend() }
+                OpenStreetMapCredit()  // always, as the map in the app shows wherever another can't load
+                if showsSlopes { SlopeLegend(canLoad: canLoadSlopes).task { await checkSlopes() } }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
                 }
@@ -112,6 +116,27 @@ struct MapScreen: View {
         guard !hasFoundSelf, let ownPosition else { return }
         hasFoundSelf = true
         cameraMove = CameraMove(points: [ownPosition])
+    }
+
+    /// Runs while the slope colours are on. Tiles that failed don't come back by
+    /// themselves for a long time, so the warning stays until a new map has had
+    /// time to load them.
+    @MainActor private func checkSlopes() async {
+        while !Task.isCancelled {
+            let canLoad = await MapLayers.slopesCanLoad()
+            guard !Task.isCancelled else { return }
+            if !canLoad {
+                canLoadSlopes = false
+            } else if !canLoadSlopes {
+                mapNumber += 1
+                try? await Task.sleep(for: .seconds(8))
+                // Still there, or was it lost again meanwhile?
+                let canStillLoad = await MapLayers.slopesCanLoad()
+                guard !Task.isCancelled else { return }
+                canLoadSlopes = canStillLoad
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
     }
 
     private func showEveryone() {
@@ -232,6 +257,8 @@ private struct OpenStreetMapCredit: View {
 
 /// What the slope colours mean, and what they don't
 private struct SlopeLegend: View {
+    let canLoad: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
@@ -244,8 +271,15 @@ private struct SlopeLegend: View {
                     }
                 }
             }
-            Text("Steepness only, not a sign that a slope is safe.")
-                .foregroundStyle(.secondary)
+            if canLoad {
+                Text("Steepness only, not a sign that a slope is safe.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Label("No connection, so colours may be missing. A slope without colour may still be steep.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("slopes-missing")
+            }
         }
         .font(.caption)
         .padding(10)

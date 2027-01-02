@@ -49,7 +49,17 @@ enum MapLayers {
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
         maxZoom: 19, attribution: "© Esri, Maxar, Earthstar Geographics"
     )
-    static let bases = [topo, osm, ign, satellite]
+    /// Drawn by ios/tools/piste-map.py. It lies under every other map, so it
+    /// shows wherever those can't load, and can be picked by itself.
+    static let inApp = MapLayer(
+        id: "in-app", name: "Piste map",
+        detail: "Works without a signal. Tignes and the Milky Way only",
+        bundledFile: "piste-map",
+        minZoom: 10, maxZoom: 14,
+        attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors, "
+            + "Overture Maps Foundation, IGN, Regione Piemonte (CC BY 4.0)"
+    )
+    static let bases = [inApp, topo, osm, ign, satellite]
 
     /// The base map for the place the map is looking at, until someone picks
     /// one: OpenStreetMap in a rough box around the UK and Ireland
@@ -90,6 +100,23 @@ enum MapLayers {
     )
     static let overlays = [slopes, italianSlopes, routes, pistes]
 
+    static func isVisible(_ layer: MapLayer, base: String, overlays: Set<String>) -> Bool {
+        layer == inApp || layer.id == base || overlays.contains(layer.id)
+    }
+
+    /// The map doesn't say when its tiles fail. This asks for the headers of one,
+    /// above Tignes, without using a saved copy.
+    static func slopesCanLoad(session: URLSession = .shared) async -> Bool {
+        let tile = slopes.tiles[0].replacingOccurrences(of: "{z}", with: "12")
+            .replacingOccurrences(of: "{x}", with: "2126").replacingOccurrences(of: "{y}", with: "1465")
+        var request = URLRequest(
+            url: URL(string: tile)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5
+        )
+        request.httpMethod = "HEAD"
+        let reply = try? await session.data(for: request).1 as? HTTPURLResponse
+        return reply?.statusCode == 200
+    }
+
     // MARK: - Style
 
     /// One style holding every layer. Switching layers only changes which are
@@ -127,7 +154,7 @@ enum MapLayers {
                 "id": layer.id,
                 "type": "raster",
                 "source": layer.id,
-                "layout": ["visibility": layer.id == base || visible.contains(layer.id) ? "visible" : "none"],
+                "layout": ["visibility": isVisible(layer, base: base, overlays: visible) ? "visible" : "none"],
                 "paint": ["raster-opacity": layer.opacity],
             ])
         }
