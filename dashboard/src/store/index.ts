@@ -132,9 +132,11 @@ export const useStore = create<AppState>((set) => ({
 
   clients: {},
   upsertClient: (client) =>
-    set((state) => ({
-      clients: { ...state.clients, [client.uid]: { ...client, ...teamOf(client, state) } },
-    })),
+    set((state) => {
+      // Positions saved without signal arrive after newer ones
+      if (state.clients[client.uid]?.lastSeen > client.lastSeen) return state
+      return { clients: { ...state.clients, [client.uid]: { ...client, ...teamOf(client, state) } } }
+    }),
   markStaleClients: () =>
     set((state) => {
       const now = Date.now()

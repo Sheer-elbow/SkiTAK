@@ -7,8 +7,8 @@ What it does today:
 
 - **Map** with a choice of base maps, plus pistes and lifts, slope angle and ski
   touring routes
-- **3D**: a button raises the mountains around Tignes and the Milky Way. The
-  heights are in the app, so only the map pictures need a signal
+- **3D**: a button raises the UK, and the mountains around Tignes and the Milky
+  Way. The heights are in the app, so only the map pictures need a signal
 - **Your group**, live, including people on iTAK and ATAK, and any SOS they send
 - **Team chat and shared points**, to a team, its instructors or one person
   (admins can also write to everyone), working with iTAK,
@@ -32,8 +32,11 @@ What it does today:
 - **Clear someone's SOS** for everyone once they are OK: for instructors of their teams and admins (needs the matching server)
 - **Guide dashboard**: a link that opens it in Safari, for administrators
 
-Maps, heights and other people's positions need a signal for now. The last
-bulletin, snow readings and forecast for each ski area are kept. Saved map areas, push-to-talk
+- **A piste map in the app** for Tignes and the Milky Way, which shows wherever
+  the others can't load
+
+Other maps, a tapped point's height and other people's positions need a signal. The last
+bulletin, snow readings and forecast for each ski area are kept. Maps saved for other areas, push-to-talk
 and alerts pushed from the server are not built yet.
 
 ## Put it on your iPhone
@@ -127,6 +130,10 @@ Snow depths are measured, not modelled: Météo-France's stations (Open Licence 
 file a year, remade each morning) and Arpa Piemonte's (CC BY 4.0, hourly). Neither
 needs a key, and the app asks for fixed stations, so it doesn't send a position.
 
+The piste map is a file in the app, drawn by `ios/tools/piste-map.py` from
+OpenStreetMap's data and the heights above. It is as old as its last drawing, so
+run that again each autumn.
+
 Slope shading for the Milky Way (Via Lattea) area is a file in the app, made
 from Piedmont's height survey by `ios/tools/italian-slopes.py`. The web dashboard
 doesn't have it. Close to the border it overlaps the French layer, so colours
@@ -163,6 +170,7 @@ Locked-screen tracking and battery use can only be checked on a real iPhone.
 - 3D uses more battery than the flat map, so the app always starts flat.
 - A drawn route is straight lines between the points. It doesn't follow pistes.
 - Slope is averaged over 25 m, so short steep steps can be missed.
-- The offline queue keeps the latest 500 positions, about 8 minutes of fast
-  skiing. Older ones are dropped.
+- Without a signal, positions are kept all day. After about three hours of
+  constant movement, every other one is dropped. They go out at 10 a second, the
+  newest first. iTAK may show someone jump about until the old ones are sent.
 - If iOS or the user closes the app, sharing stops until it is opened again.

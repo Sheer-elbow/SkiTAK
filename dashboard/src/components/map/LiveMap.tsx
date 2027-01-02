@@ -309,7 +309,7 @@ export function LiveMap() {
         <div className={layerRow}>
           <LayerButton
             label="3D"
-            title="Raise the mountains, around Tignes and the Milky Way. Drag with the right button, or two fingers, to look around"
+            title="Raise the hills and mountains, in the UK and around Tignes and the Milky Way. Drag with the right button, or two fingers, to look around"
             active={is3D}
             onClick={() => setIs3D(!is3D)}
           />

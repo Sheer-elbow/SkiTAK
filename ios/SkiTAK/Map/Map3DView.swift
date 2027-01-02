@@ -110,7 +110,7 @@ struct Map3DView: UIViewRepresentable {
                 ]
             }
             run("show(visible, markers, lines); return true", [
-                "visible": [map.base] + map.overlays, "markers": markers,
+                "visible": [MapLayers.inApp.id, map.base] + map.overlays, "markers": markers,
                 "lines": map.lines == shownLines ? NSNull() : MapLine.features(map.lines) as Any,
             ], on: web)
             shownLines = map.lines
@@ -211,8 +211,10 @@ final class Map3DFiles: NSObject, WKURLSchemeHandler {
         let parts = path.split(separator: "/").map(String.init)
         if parts.count == 5, parts[0] == "bundled" {
             let numbers = parts[2...].compactMap { Int32($0) }
-            guard parts[1] == MapLayers.italianSlopes.bundledFile, numbers.count == 3 else { return nil }
-            return tile(in: parts[1], zoom: numbers[0], x: numbers[1], y: numbers[2]).map { ($0, "image/png") }
+            guard let layer = [MapLayers.inApp, MapLayers.italianSlopes].first(where: { $0.bundledFile == parts[1] }),
+                  numbers.count == 3 else { return nil }
+            return tile(in: parts[1], zoom: numbers[0], x: numbers[1], y: numbers[2])
+                .map { ($0, layer == MapLayers.inApp ? "image/webp" : "image/png") }
         }
         let folder = parts.first == "heights" ? [] : ["map3d"]
         guard let last = parts.last, !parts.contains(".."),

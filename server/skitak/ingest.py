@@ -65,6 +65,8 @@ def parse_cot_position(cot_xml: str) -> dict[str, Any] | None:
     if event.get("time"):
         try:
             recorded_at = datetime.fromisoformat(event.get("time").replace("Z", "+00:00"))
+            if recorded_at.tzinfo is None:
+                recorded_at = recorded_at.replace(tzinfo=timezone.utc)
         except ValueError:
             pass
 
@@ -168,6 +170,7 @@ def ingest_position(
             callsign=callsign,
             lat=position["point"]["lat"],
             lon=position["point"]["lon"],
+            recorded_at=position["time"],
         )
     return True
 

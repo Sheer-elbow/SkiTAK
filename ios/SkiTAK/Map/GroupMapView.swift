@@ -173,7 +173,7 @@ struct GroupMapView: UIViewRepresentable {
         private func showLayers(in style: MLNStyle) {
             for layer in MapLayers.bases + MapLayers.overlays {
                 guard let shown = style.layer(withIdentifier: layer.id) else { continue }
-                let isVisible = layer.id == view.base || view.overlays.contains(layer.id)
+                let isVisible = MapLayers.isVisible(layer, base: view.base, overlays: view.overlays)
                 if shown.isVisible != isVisible { shown.isVisible = isVisible }
             }
         }

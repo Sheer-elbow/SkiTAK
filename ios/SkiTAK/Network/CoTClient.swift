@@ -64,6 +64,7 @@ final class CoTClient: ObservableObject {
     /// closes at once. Wait this long before trusting it with queued events.
     private let settleTime: TimeInterval = 1
     private let shortConnection: TimeInterval = 10
+    private let positionInterval: TimeInterval = 0.1
 
     init(defaults: UserDefaults = .standard, events: EventQueue = EventQueue()) {
         self.defaults = defaults
@@ -228,7 +229,7 @@ final class CoTClient: ObservableObject {
         isReady = true
         publish(.connected)
         // Appear on the map straight away, even when standing still. Queued
-        // positions do this by themselves, in the right order.
+        // positions do this by themselves: the newest goes first.
         if events.next() == nil, let lastLocation, let target {
             transmit(CoTBuilder.positionEvent(
                 location: lastLocation, callsign: target.callsign, teamColor: target.teamColor
@@ -266,7 +267,9 @@ final class CoTClient: ObservableObject {
         queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// Send queued events one at a time, removing each once it has gone.
+    /// Send queued events one at a time, removing each once it has gone. There
+    /// is a pause after each position, so that hours of them don't hold up an
+    /// SOS, here or at the server.
     private func sendNext() {
         guard isReady, !isSending, let target, let event = events.next() else { return }
         let isFirst = !isIdentified
@@ -281,10 +284,14 @@ final class CoTClient: ObservableObject {
         isSending = true
         transmit(event.xml) { [weak self] in
             guard let self else { return }
-            self.isSending = false
             self.events.remove(event.id)
             self.publishQueue()
-            self.sendNext()
+            let connection = self.connection
+            self.queue.asyncAfter(deadline: .now() + (event.isUrgent ? 0 : self.positionInterval)) {
+                guard connection === self.connection else { return }
+                self.isSending = false
+                self.sendNext()
+            }
         }
         if isFirst { transmit(CoTBuilder.catchUpEvent()) }
     }
