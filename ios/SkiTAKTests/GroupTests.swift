@@ -93,6 +93,16 @@ final class GroupTests: XCTestCase {
         XCTAssertTrue(group.alerts.isEmpty)
     }
 
+    func testOnlyTheServerCanSayWhichSOSsAreOpen() {
+        let list = "<__sos><sos uid=\"ME\" clear=\"1\"/></__sos>"
+        XCTAssertEqual(CoTEvent.parse(answer(list))?.openSOS, ["ME": true])
+        for inside in ["", "<event uid=\"skitak-teams\" type=\"t-x-skitak\"/>"] {
+            let message = CoTEvent.parse("<event uid=\"A\" type=\"b-t-f\"><detail>\(inside)\(list)</detail></event>")
+            XCTAssertEqual(message?.uid, "A")
+            XCTAssertNil(message?.openSOS)
+        }
+    }
+
     func testHearsThatItsOwnSOSWasCleared() {
         let group = GroupStore(ownUID: "DEV-2")
         var cleared: [Date?] = []

@@ -62,7 +62,8 @@ def open_sos(db_session) -> list:
 
 
 def may_pass(db_session, uid: str, event) -> bool:
-    """False if a phone sends or cancels an SOS in another phone's name."""
+    """False if a phone sends or cancels an SOS in another phone's name, or sends
+    one again that has been cleared, because it never heard that it had arrived."""
     borrowed = db_session.execute(
         text("SELECT 1 FROM euds WHERE uid <> :uid AND :sos IN (uid, uid || '-9-1-1')"),
         {"uid": uid, "sos": event.get("uid")},
@@ -71,7 +72,20 @@ def may_pass(db_session, uid: str, event) -> bool:
         return False
     if event.find("emergency", cancel=True):
         _close(db_session, uid)  # OTS only closes the newest
-    return True
+        return True
+    # OTS has already stored the repeat as an open SOS. Nobody is told of it but the
+    # sender, who hears on catching up that it was cleared.
+    repeats = db_session.execute(
+        text("""
+            UPDATE alerts a SET cancel_time = :now FROM alerts cleared
+            WHERE a.sender_uid = :uid AND a.cancel_time IS NULL
+              AND cleared.sender_uid = a.sender_uid AND cleared.uid = a.uid
+              AND cleared.start_time = a.start_time AND cleared.cancel_time IS NOT NULL
+        """),
+        {"now": _now(), "uid": uid},
+    ).rowcount
+    db_session.commit()
+    return not repeats
 
 
 def tell_phone(db_session, channel, user_id: int, uid: str, ttl: str | None) -> None:

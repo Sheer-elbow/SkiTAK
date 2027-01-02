@@ -53,6 +53,7 @@ final class CoTClient: ObservableObject {
     private var isReady = false          // the server has kept the connection open
     private var isIdentified = false     // our first event has gone out
     private var isSending = false
+    private var unconfirmedSOS: UUID?    // sent on this connection, not yet confirmed
     private var connectedAt: Date?
     private var shortConnections = 0
     private var attempts = 0
@@ -65,6 +66,8 @@ final class CoTClient: ObservableObject {
     private let settleTime: TimeInterval = 1
     private let shortConnection: TimeInterval = 10
     private let positionInterval: TimeInterval = 0.1
+    /// How long the server has to confirm an SOS before it is sent again
+    private let confirmationTime: TimeInterval = 15
 
     init(defaults: UserDefaults = .standard, events: EventQueue = EventQueue()) {
         self.defaults = defaults
@@ -128,8 +131,8 @@ final class CoTClient: ObservableObject {
         }
     }
 
-    /// SOS must never be lost: it is queued until sent, jumps ahead of
-    /// positions, and triggers an immediate connection attempt.
+    /// SOS must never be lost: it is queued until the server confirms it, jumps
+    /// ahead of positions, and triggers an immediate connection attempt.
     func sendEmergency(location: CLLocation) {
         guard let configuration else { return }
         sendUrgently(CoTBuilder.emergencyEvent(location: location, callsign: configuration.callsign), kind: .sos)
@@ -140,6 +143,15 @@ final class CoTClient: ObservableObject {
     func cancelEmergency(location: CLLocation?) {
         guard let configuration else { return }
         sendUrgently(CoTBuilder.emergencyCancelEvent(location: location, callsign: configuration.callsign), kind: .sosCancel)
+    }
+
+    /// Stops sending an SOS that the server had after all, and that was cleared
+    /// at this time. False if there is none, or only a newer one.
+    func dropSOS(clearedAt time: Date) -> Bool {
+        guard let sos = events.sos, let sent = CoTEvent.parse(sos.xml)?.time, sent < time else { return false }
+        events.remove(sos.id)
+        publishQueue()
+        return true
     }
 
     /// A message, a shared point, or the removal of one
@@ -199,6 +211,7 @@ final class CoTClient: ObservableObject {
         isReady = false
         isIdentified = false
         isSending = false
+        unconfirmedSOS = nil
         receiveBuffer = Data()
     }
 
@@ -266,7 +279,8 @@ final class CoTClient: ObservableObject {
     /// is a pause after each position, so that hours of them don't hold up an
     /// SOS, here or at the server.
     private func sendNext() {
-        guard isReady, !isSending, let target, let event = events.next() else { return }
+        guard isReady, !isSending, let target, let event = events.next(except: unconfirmedSOS) else { return }
+        let isSOS = event.kind == .sos
         let isFirst = !isIdentified
         if !isIdentified {
             if event.isUrgent {
@@ -277,9 +291,10 @@ final class CoTClient: ObservableObject {
             isIdentified = true
         }
         isSending = true
+        if isSOS { awaitConfirmation(of: event.id) }
         transmit(event.xml) { [weak self] in
             guard let self else { return }
-            self.events.remove(event.id)
+            if !isSOS { self.events.remove(event.id) }
             self.publishQueue()
             let connection = self.connection
             self.queue.asyncAfter(deadline: .now() + (event.isUrgent ? 0 : self.positionInterval)) {
@@ -288,7 +303,27 @@ final class CoTClient: ObservableObject {
                 self.sendNext()
             }
         }
-        if isFirst { transmit(CoTBuilder.catchUpEvent()) }
+        // The answer lists the SOSs that the server has, which confirms ours
+        if isFirst || isSOS { transmit(CoTBuilder.catchUpEvent()) }
+    }
+
+    /// A connection can look alive while nothing gets through. Then start
+    /// another, which sends the SOS again.
+    private func awaitConfirmation(of sos: UUID) {
+        unconfirmedSOS = sos
+        queue.asyncAfter(deadline: .now() + confirmationTime) { [weak self, weak connection] in
+            guard let self, let connection, connection === self.connection,
+                  self.unconfirmedSOS == sos, self.events.hasSOS else { return }
+            self.connectionLost("The server hasn't confirmed your SOS")
+        }
+    }
+
+    private func confirmSOS(from xml: String) {
+        guard let sos = unconfirmedSOS,
+              CoTEvent.parse(xml)?.openSOS?[CoTBuilder.deviceUID] != nil else { return }
+        unconfirmedSOS = nil
+        events.remove(sos)
+        publishQueue()
     }
 
     /// `onSuccess` is skipped on error; the lost connection is then handled
@@ -325,6 +360,7 @@ final class CoTClient: ObservableObject {
         let marker = Data("</event>".utf8)
         while let end = receiveBuffer.range(of: marker)?.upperBound {
             if let xml = String(data: receiveBuffer[..<end], encoding: .utf8) {
+                confirmSOS(from: xml)
                 DispatchQueue.main.async { self.incomingCoT.send(xml) }
             }
             receiveBuffer = Data(receiveBuffer[end...])

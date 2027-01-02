@@ -63,13 +63,15 @@ final class EventQueue {
     deinit { sqlite3_close(database) }
 
     var count: Int { lock.withLock { events.count } }
-    var hasSOS: Bool { lock.withLock { events.contains { $0.kind == .sos } } }
+    var sos: QueuedEvent? { lock.withLock { events.first { $0.kind == .sos } } }
+    var hasSOS: Bool { sos != nil }
     var hasUrgent: Bool { lock.withLock { events.contains(where: \.isUrgent) } }
 
     func enqueue(xml: String, kind: Kind = .position) {
         lock.withLock {
-            // An SOS that was cancelled before it went must never go out
-            if kind == .sosCancel { drop { $0.kind == .sos } }
+            // An SOS that was cancelled before it went must never go out, and a
+            // newer one takes its place
+            if kind == .sosCancel || kind == .sos { drop { $0.kind == .sos } }
             add(QueuedEvent(id: UUID(), xml: xml, kind: kind))
             if events.filter({ !$0.isUrgent }).count > maxPositionEvents {
                 var isEven = true  // so the first and the newest both stay
@@ -82,11 +84,13 @@ final class EventQueue {
         }
     }
 
-    /// The next event to send. It stays queued until `remove` confirms it went.
-    func next() -> QueuedEvent? {
+    /// The next event to send, other than one that is waiting for the server's
+    /// answer. It stays queued until `remove` confirms it went.
+    func next(except waiting: UUID? = nil) -> QueuedEvent? {
         lock.withLock {
-            events.first { $0.kind == .sos || $0.kind == .sosCancel }
-                ?? events.first(where: \.isUrgent) ?? events.last
+            let ready = events.lazy.filter { $0.id != waiting }
+            return ready.first { $0.kind == .sos || $0.kind == .sosCancel }
+                ?? ready.first(where: \.isUrgent) ?? ready.last
         }
     }
 

@@ -93,4 +93,16 @@ final class AppModelTests: XCTestCase {
         model.group.onOwnSOSCleared?(sent.addingTimeInterval(10))
         XCTAssertEqual(model.sos, .idle)
     }
+
+    /// The server had it, but its answer was lost, and someone cleared it meanwhile
+    func testAnUnconfirmedSOSIsNotSentAgainOnceItWasCleared() {
+        sendSOSWithoutSignal()
+        model.group.onOwnSOSCleared?(Date(timeIntervalSinceNow: -60))  // an earlier one
+        XCTAssertEqual(model.sos, .waitingForSignal)
+        XCTAssertTrue(queue.hasSOS)
+        model.group.onOwnSOSCleared?(Date(timeIntervalSinceNow: 60))
+        settle()
+        XCTAssertEqual(model.sos, .idle)
+        XCTAssertFalse(queue.hasSOS)
+    }
 }

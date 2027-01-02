@@ -60,6 +60,17 @@ final class EventQueueTests: XCTestCase {
         XCTAssertLessThanOrEqual(kept.count, 100)
     }
 
+    func testAnSOSThatWaitsForItsAnswerHoldsNothingUp() {
+        let queue = EventQueue(directory: directory)
+        queue.enqueue(xml: "old SOS", kind: .sos)
+        queue.enqueue(xml: "SOS", kind: .sos)
+        queue.enqueue(xml: "1")
+        let sos = queue.next()
+        XCTAssertEqual(sos?.xml, "SOS")
+        XCTAssertEqual(queue.next(except: sos?.id)?.xml, "1")
+        XCTAssertEqual(drain(queue), ["SOS", "1"])
+    }
+
     func testSurvivesRestart() {
         EventQueue(directory: directory).enqueue(xml: "SOS", kind: .sos)
         let reopened = EventQueue(directory: directory)

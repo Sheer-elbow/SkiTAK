@@ -46,7 +46,7 @@ struct SOSPanel: View {
         switch model.sos {
         case .idle:             return ""
         case .waitingForFix:    return "SOS not sent yet: waiting for a GPS position"
-        case .waitingForSignal: return "SOS not sent yet: waiting for a connection"
+        case .waitingForSignal: return "SOS not sent yet: still trying to reach the server"
         case .sent(let date):   return "SOS sent at \(date.formatted(date: .omitted, time: .shortened))"
         }
     }
