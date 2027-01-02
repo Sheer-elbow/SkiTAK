@@ -39,6 +39,8 @@ export function LiveMap() {
   const [pickedLayer, setPickedLayer] = useState<BaseLayer>()
   const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const isInUK = localLayer === 'osm' // roughly; there are no slope colours there
+  const showsSlopes = overlays.slopes && !isInUK
   const [is3D, setIs3D] = useState(false)
   const is3DRef = useRef(is3D)
   is3DRef.current = is3D
@@ -157,11 +159,11 @@ export function LiveMap() {
     if (!m) return
     showBaseLayer(m, activeLayer)
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
-      setLayerVisible(m, overlayLayerId(id), overlays[id])
+      setLayerVisible(m, overlayLayerId(id), id === 'slopes' ? showsSlopes : overlays[id])
     }
     // Not with slope angles: shading would change their colours
-    setLayerVisible(m, RELIEF, is3D && !overlays.slopes)
-  }, [activeLayer, overlays, is3D])
+    setLayerVisible(m, RELIEF, is3D && !showsSlopes)
+  }, [activeLayer, overlays, showsSlopes, is3D])
 
   // ── 3D ground ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -173,7 +175,13 @@ export function LiveMap() {
     if (!is3D) return void tilt()
     // Once the heights are here; before that, the view would be from inside the mountain
     m.once('idle', tilt)
-    return () => void m.off('idle', tilt)
+    // If the last tile to answer is a missing one (404), MapLibre isn't idle until it draws again
+    const redraw = setInterval(() => m.triggerRepaint(), 500)
+    m.once('idle', () => clearInterval(redraw))
+    return () => {
+      clearInterval(redraw)
+      m.off('idle', tilt)
+    }
   }, [is3D])
 
   // ── Update client markers ────────────────────────────────────────────────
@@ -321,7 +329,12 @@ export function LiveMap() {
         >
           Layers {showLayers ? '▴' : '▾'}
         </button>
-        {overlays.slopes && (
+        {overlays.slopes && isInUK && (
+          <div className="bg-orange-400 text-black font-semibold rounded-lg px-2.5 py-1.5 text-xs">
+            No slope colours in the UK. The ground may still be steep.
+          </div>
+        )}
+        {showsSlopes && (
           <div className="flex flex-wrap gap-x-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border">
             {SLOPE_LEGEND.map(({ label, color }) => (
               <span key={label} className="flex items-center gap-1">
