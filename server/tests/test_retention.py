@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import text
 from tests_support import add_client, add_device, clean_accounts
 
+from skitak.enrollment import create_invite_token
 from skitak.ingest import ingest_position, parse_cot_position
 from skitak.retention import delete_old_positions
 from skitak.sessions import (
@@ -119,9 +120,10 @@ def test_an_invited_guest_counts_as_in_the_session(session, phones):
     sid = past_session(session, "Anna", 30 * DAY, 29 * DAY)
     session.execute(text("""
         INSERT INTO skitak_invite_tokens (token, session_id, team_name, expires_at, used_at, callsign)
-        VALUES ('used', :sid, 'Reds', NOW(), NOW(), 'Ben')
+        VALUES ('used', :sid, 'Reds', NOW() - INTERVAL '29 days', NOW() - INTERVAL '30 days', 'Ben')
     """), {"sid": sid})
     session.commit()
+    create_invite_token(session, None, None, "Blues", "Blue")  # clears out old invites
     during, _ = record(session, "PHONE-Ben", 29.5 * DAY)
     assert delete_old_positions(session) == 0
     assert left(session) == {during}
