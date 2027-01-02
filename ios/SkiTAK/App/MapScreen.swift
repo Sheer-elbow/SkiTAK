@@ -69,7 +69,13 @@ struct MapScreen: View {
                 notices
                 Spacer()
                 OpenStreetMapCredit()  // always, as the map in the app shows wherever another can't load
-                if showsSlopes { SlopeLegend(canLoad: canLoadSlopes).task { await checkSlopes() } }
+                if showsSlopes {
+                    if isInUK {
+                        notice("No slope colours in the UK. The ground may still be steep.", on: .orange)
+                    } else {
+                        SlopeLegend(canLoad: canLoadSlopes).task { await checkSlopes() }
+                    }
+                }
                 if let selection {
                     SelectionCard(selection: selection) { self.selection = nil }
                 }
@@ -101,9 +107,13 @@ struct MapScreen: View {
 
     private var base: String { pickedBase.isEmpty ? localBase : pickedBase }
 
+    /// Roughly: where OpenStreetMap is the default
+    private var isInUK: Bool { localBase == MapLayers.osm.id }
+
     private var overlays: Set<String> {
         var shown: Set<String> = []
-        if showsSlopes { shown.formUnion([MapLayers.slopes.id, MapLayers.italianSlopes.id]) }
+        // Without them, 3D in the UK keeps its hill shading
+        if showsSlopes, !isInUK { shown.formUnion([MapLayers.slopes.id, MapLayers.italianSlopes.id]) }
         if showsRoutes { shown.insert(MapLayers.routes.id) }
         if showsPistes { shown.insert(MapLayers.pistes.id) }
         return shown
