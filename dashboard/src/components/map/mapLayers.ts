@@ -120,7 +120,7 @@ export const SLOPE_LEGEND = [
 ]
 
 // Heights, for the 3D view: made by ios/tools/map-heights.py, which says whose
-// they are. The ground is flat outside these bounds.
+// they are. The ground is flat where there are none.
 const HEIGHTS: RasterDEMSourceSpecification = {
   type: 'raster-dem',
   tiles: [`${location.origin}/heights/{z}/{x}/{y}.webp`],
@@ -128,8 +128,9 @@ const HEIGHTS: RasterDEMSourceSpecification = {
   tileSize: 256,
   minzoom: 8,
   maxzoom: 13,
-  bounds: [6.35, 44.7, 7.35, 45.75],
-  attribution: 'Heights © IGN, © Regione Piemonte (CC BY 4.0), <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">others</a>',
+  bounds: [-8.7, 44.7, 7.35, 60.9],
+  attribution:
+    'Heights © IGN, © Regione Piemonte (CC BY 4.0), © DLR/Airbus, Copernicus (<a href="/heights/credits.txt" target="_blank">full credits</a>)',
 }
 export const GROUND = 'ground'
 export const RELIEF = 'relief'

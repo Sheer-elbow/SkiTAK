@@ -46,6 +46,8 @@ final class MapTests: XCTestCase {
         }
         // Above Tignes, and a slope tile near Sestriere, which are both in the app
         XCTAssertEqual(Map3DFiles.file(at: "/heights/13/4253/2932.webp")?.type, "image/webp")
+        // Ben Nevis
+        XCTAssertEqual(Map3DFiles.file(at: "/heights/11/995/629.webp")?.type, "image/webp")
         XCTAssertEqual(Map3DFiles.file(at: "/bundled/via-lattea-slopes/13/4252/2947")?.type, "image/png")
         for path in ["/", "/../Info.plist", "/heights/../map3d/map3d.js", "/Info.plist", "/heights/13/0/0.webp",
                      "/bundled/other/13/4252/2947", "/bundled/via-lattea-slopes/99/1/1"] {
