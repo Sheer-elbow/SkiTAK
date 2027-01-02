@@ -14,9 +14,11 @@ Issues certificates with the same openssl settings as OpenTAKServer 1.8.4
     18092  normal, with two other people in the group, who have sent a message
            and shared a point. One of them sends an SOS once the phone has
            cancelled its own, until the phone clears it. One shares a route
+    18094  loses the first SOS without a word, then normal
     18443  the invite page's enrolment reply, over HTTPS, for any token
 
-Each event received is acknowledged with one naming who sent what.
+Each event received is acknowledged with one naming who sent what. Asked to
+catch up, it also says whether it has an SOS from the phone.
 """
 import base64
 import http.server
@@ -70,6 +72,11 @@ def issue(ca, name, kind, days):
     return pem, key
 
 
+def own_sos(uid):
+    """How server/skitak/sos.py lists an SOS that the phone itself sent."""
+    return f'<sos uid={quoteattr(uid)} clear="1"/>'
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         try:
@@ -81,7 +88,7 @@ class Handler(socketserver.BaseRequestHandler):
             self.server.drops -= 1
             return
         subject = dict(pair[0] for pair in self.request.getpeercert()["subject"])
-        received = b""
+        received, sos = b"", ""
         while data := self.request.recv(65536):
             received += data
             while (end := received.find(b"</event>")) >= 0:
@@ -89,9 +96,17 @@ class Handler(socketserver.BaseRequestHandler):
                 event = ElementTree.fromstring(received[:end])
                 received = received[end:]
                 print(ElementTree.tostring(event, encoding="unicode"), flush=True)
+                if event.get("type") == "b-a-o-tbl":
+                    if self.server.loses > 0:
+                        self.server.loses -= 1
+                        continue
+                    sos = own_sos(event.get("uid").removesuffix("-9-1-1"))
+                elif event.get("type") == "b-a-o-can":
+                    sos = ""
+                open_sos = f"<__sos>{sos}</__sos>" if event.get("type") == "t-x-skitak" else ""
                 self.request.sendall(
                     f'<event uid="ack" type={quoteattr(event.get("type"))}'
-                    f' cn={quoteattr(subject["commonName"])}></event>'.encode()
+                    f' cn={quoteattr(subject["commonName"])}>{open_sos}</event>'.encode()
                 )
 
 
@@ -106,10 +121,11 @@ def group_event(uid, name, kind, lat, lon, detail, endpoint=' endpoint="*:-1:stc
     ).encode()
 
 
-def catch_up(sos_open):
+def catch_up(sos_open, own=""):
     """What server/skitak/sharing.py answers to t-x-skitak."""
     dest = '<marti><dest group="skitak-1"/></marti>'
     sos = '<sos uid="TEST-2" clear="1"/>' if sos_open else ""
+    sos += own
     yield group_event("skitak-teams", "", "t-x-skitak", 0, 0, (
         '<team id="skitak-1" name="Family" color="Orange"/>'
         '<team id="skitak-2" name="Fast group" color="Cyan"/><item uid="TEST-LUNCH"/>'
@@ -154,7 +170,7 @@ class GroupHandler(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.do_handshake()
         self.request.settimeout(1)
-        received, step, sos_open = b"", 0, False
+        received, step, sos_open, own = b"", 0, False, ""
         routes = {ROUTE.get("id"): ROUTE}
         while True:
             try:
@@ -173,15 +189,18 @@ class GroupHandler(socketserver.BaseRequestHandler):
                     self.request.sendall(group_event("skitak-pictures", "", "t-x-skitak", 0, 0, (
                         f'<icon path="1/Google/dining.png" png="{png}"/>'), ""))
                 elif b'type="t-x-skitak"' in event:
-                    self.request.sendall(b"".join(catch_up(sos_open)))
+                    self.request.sendall(b"".join(catch_up(sos_open, own)))
                 if b'type="t-x-skitak-routes"' in event:
                     xml = ElementTree.fromstring(event[event.index(b"<event"):])
                     for detail in route_answer(routes) if b"<ask/>" in event else change_route(xml, routes):
                         self.request.sendall(group_event("routes", "", "t-x-skitak-routes", 0, 0, detail, ""))
                 if b"<__skitak/>" in event:  # the sender's own copy, to confirm it
                     self.request.sendall(event[event.index(b"<event"):])
+                if b'type="b-a-o-tbl"' in event:
+                    uid = ElementTree.fromstring(event[event.index(b"<event"):]).get("uid")
+                    own = own_sos(uid.removesuffix("-9-1-1"))
                 if b'type="b-a-o-can"' in event:
-                    sos_open = True
+                    sos_open, own = True, ""
                     self.request.sendall(group_event(
                         "TEST-2-9-1-1", "BoldFox7", "b-a-o-tbl", 45.4592, 6.9010,
                         '<emergency type="911">BoldFox7</emergency>'))
@@ -204,9 +223,9 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port, ca, trusted_ca, drops=0, handler=Handler, certificate=None):
+    def __init__(self, port, ca, trusted_ca, drops=0, loses=0, handler=Handler, certificate=None):
         super().__init__(("localhost", port), handler)
-        self.drops = drops
+        self.drops, self.loses = drops, loses
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(*(certificate or issue(ca, "localhost", "server", 365)))
         context.load_verify_locations(trusted_ca / "ca.pem")
@@ -250,6 +269,7 @@ def main():
             "-name", CALLSIGN, "-passout", f"pass:{PASSWORD}")
 
     servers = [Server(18089, ca, ca), Server(18090, ca, ca, drops=1), Server(18091, stranger, ca),
+               Server(18094, ca, ca, loses=1),
                Server(18093, ca, ca, certificate=issue(ca, "Member", "client", 365)),
                Server(18092, ca, ca, handler=GroupHandler)]
     payload = {

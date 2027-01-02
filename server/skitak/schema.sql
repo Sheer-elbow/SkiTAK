@@ -199,3 +199,7 @@ CREATE TABLE IF NOT EXISTS skitak_saved_routes (
     people          INTEGER[] NOT NULL,      -- accounts
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- On an OTS table, which has none. Deleting old positions looks up each one's point.
+-- See retention.py.
+CREATE INDEX IF NOT EXISTS idx_points_cot_id ON points (cot_id);

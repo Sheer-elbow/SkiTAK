@@ -81,6 +81,7 @@ struct CoTEvent {
     private final class Reader: NSObject, XMLParserDelegate {
         var event = CoTEvent()
         private var isInRemarks = false
+        private var hasStarted = false
 
         func parser(_ parser: XMLParser, foundCharacters text: String) {
             if isInRemarks { event.remarks = (event.remarks ?? "") + text }
@@ -98,6 +99,9 @@ struct CoTEvent {
         ) {
             switch name {
             case "event":
+                // Another inside it would be someone posing as its real sender
+                guard !hasStarted else { return }
+                hasStarted = true
                 event.uid = attributes["uid"] ?? ""
                 event.type = attributes["type"] ?? ""
                 event.time = attributes["time"].flatMap(CoTEvent.date) ?? Date()
@@ -172,7 +176,7 @@ struct CoTEvent {
                 event.argb = attributes["argb"].flatMap { Int($0) }
             case "item":
                 if let uid = attributes["uid"] { event.itemUIDs.insert(uid) }
-            case "__sos":
+            case "__sos" where event.type == CoTBuilder.syncType:  // only the server sends those
                 event.openSOS = [:]
             case "sos":
                 if let uid = attributes["uid"] { event.openSOS?[uid] = attributes["clear"] == "1" }

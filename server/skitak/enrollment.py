@@ -119,7 +119,11 @@ def _cleanup_stale_tokens(db: Session) -> None:
     """
     now = datetime.now(timezone.utc)
     db.execute(
-        text("DELETE FROM skitak_invite_tokens WHERE expires_at < :cutoff"),
+        # A used one is the only record that a guest was in a session
+        text("""
+            DELETE FROM skitak_invite_tokens
+            WHERE expires_at < :cutoff AND (used_at IS NULL OR session_id IS NULL)
+        """),
         {"cutoff": now - timedelta(days=TOKEN_RETENTION_DAYS)},
     )
     db.execute(

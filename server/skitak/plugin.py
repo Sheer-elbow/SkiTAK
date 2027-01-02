@@ -41,6 +41,7 @@ class SkiTAKPlugin(Plugin):
         self._enabled = False
         self._ingest_worker = None
         self._visibility_worker = None
+        self._retention_worker = None
 
     # ── Plugin contract ───────────────────────────────────────────────────
 
@@ -83,10 +84,13 @@ class SkiTAKPlugin(Plugin):
                 # Never block startup on this; the default-password warning below still fires
                 logger.error(f"SkiTAK: failed to set administrator password: {e}")
 
+        from .retention import RetentionWorker
         from .visibility import VisibilityWorker
 
         self._visibility_worker = VisibilityWorker(app)
         self._visibility_worker.start()
+        self._retention_worker = RetentionWorker(app)
+        self._retention_worker.start()
 
         try:
             from .ingest import TrackIngestWorker
@@ -105,6 +109,8 @@ class SkiTAKPlugin(Plugin):
             self._ingest_worker.stop()
         if self._visibility_worker is not None:
             self._visibility_worker.stop()
+        if self._retention_worker is not None:
+            self._retention_worker.stop()
 
     def get_info(self) -> dict | None:
         return {

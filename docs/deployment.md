@@ -125,6 +125,13 @@ TCP 5672   — RabbitMQ
 TCP 8081   — OTS API (Nginx proxies it)
 ```
 
+## How long positions are kept
+
+Positions recorded in a session are kept. Any others are deleted after 7 days, for
+good, by an hourly check that first runs an hour after the server starts
+(`server/skitak/retention.py`). Backups still hold them. Leave OpenTAKServer's own
+`delete_old_data` job paused: it doesn't spare sessions.
+
 ## Backup
 
 ```bash

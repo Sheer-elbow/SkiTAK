@@ -104,6 +104,23 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(acknowledgedTypes, ["a-f-G-U-C", "b-a-o-tbl", "a-f-G-U-C"])
     }
 
+    /// The server's connection to its message broker once stalled like this
+    func testAnSOSIsSentAgainUntilTheServerConfirmsIt() {
+        usePort(18094)
+        client.sendEmergency(location: fix())
+        wait { self.acknowledgedTypes.contains("a-f-G-U-C") }
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(acknowledgedTypes.contains("b-a-o-tbl"))
+        XCTAssertTrue(client.isSOSQueued)  // so the app doesn't say that it was sent
+
+        client.sendPosition(fix())  // positions don't wait for the answer
+        wait(10) { self.acknowledgedTypes == ["a-f-G-U-C", "a-f-G-U-C"] }
+        XCTAssertTrue(client.isSOSQueued)
+
+        wait { !self.client.isSOSQueued }
+        XCTAssertEqual(acknowledgedTypes.filter { $0 == "b-a-o-tbl" }.count, 1)
+    }
+
     func testPausingAfterAnSOSStaysPausedUntilItIsCancelled() {
         let model = AppModel(cot: client, defaults: defaults)
         client.sendEmergency(location: fix())

@@ -50,7 +50,7 @@ final class AppModel: ObservableObject {
         if cot.isSOSQueued {
             sos = .waitingForSignal
         } else if saved == .waitingForSignal {
-            sos = .sent(Date())  // it went just before the app closed
+            sos = .sent(Date())  // the server confirmed it just before the app closed
         } else {
             sos = saved
         }
@@ -84,7 +84,12 @@ final class AppModel: ObservableObject {
 
         group.onOwnSOSCleared = { [weak self] time in
             // Not if it was an earlier one that was cleared
-            guard let self, case .sent(let sent) = self.sos, time > sent else { return }
+            guard let self else { return }
+            switch self.sos {
+            case .sent(let sent) where time > sent: break
+            case .waitingForSignal where self.cot.dropSOS(clearedAt: time): break
+            default: return
+            }
             self.sos = .idle
             NotificationManager.show(
                 title: "Your SOS was cleared",
@@ -125,6 +130,7 @@ final class AppModel: ObservableObject {
                 }
             }
             .store(in: &subscriptions)
+        // It leaves the queue once the server confirms that it has it
         cot.$isSOSQueued
             .removeDuplicates()
             .sink { [weak self] queued in
