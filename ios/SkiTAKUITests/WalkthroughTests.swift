@@ -1,6 +1,7 @@
+import CoreLocation
 import XCTest
 
-/// Uses the app as a new member of a group would: joining, the map, chat, an SOS, saving a picture of each screen. Needs
+/// Uses the app as a new member of a group would: joining, the map, chat, routes, an SOS, saving a picture of each screen. Needs
 /// `ios/test-server.py`, as set up in .github/workflows/ios-walkthrough.yml.
 final class WalkthroughTests: XCTestCase {
 
@@ -39,6 +40,7 @@ final class WalkthroughTests: XCTestCase {
         picture("map-with-group")
 
         chatAndShareAPoint()
+        drawAndShareARoute()
         chooseLayers()
         showIn3D(as: "tignes")
         lookUpAPoint(named: "height-and-slope")
@@ -93,6 +95,38 @@ final class WalkthroughTests: XCTestCase {
         picture("paused")
     }
 
+    /// Runs second, by name, as the same person. 3D has to start from nothing, where the heights may have gaps.
+    func testOpening3DAfterARestart() throws {
+        guard ProcessInfo.processInfo.environment["SKITAK_INVITE"] != nil else {
+            throw XCTSkip("Needs ios/test-server.py")
+        }
+        // For this test only: the area's own map, slope colours on, and sharing, which the first test paused
+        app.launchArguments = [
+            "-skitak.map.base", "", "-skitak.map.slopes", "<true/>", "-skitak.sharing", "<true/>",
+        ]
+        for (name, latitude, longitude, isInUK) in [
+            ("cairn-gorm", 57.1166, -3.6436, true), ("ben-nevis", 56.7969, -5.0036, true),
+            ("tignes", 45.4680, 6.9058, false),
+        ] {
+            app.terminate()
+            XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: latitude, longitude: longitude))
+            app.launch()
+            pause(8)
+            app.buttons["Show my position"].tap()  // in case the phone first gave its last place
+            let noColours = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No slope colours'")).firstMatch
+            XCTAssertTrue((isInUK ? noColours : app.staticTexts["over 45°"]).waitForExistence(timeout: 40), name)
+            XCTAssertEqual(noColours.exists, isInUK, name)
+
+            app.buttons["Show in 3D"].tap()
+            let you = app.webViews["map-3d"].images["You"]
+            XCTAssertTrue(you.waitForExistence(timeout: 40), "3D didn't start at \(name): \(app.debugDescription)")
+            pause(35)  // it gives up after 30 seconds if it hasn't really started
+            XCTAssertTrue(you.exists, "3D stopped at \(name)")
+            XCTAssertEqual(noColours.exists, isInUK, name)
+            picture(name + "-3d-after-a-restart")
+        }
+    }
+
     private func chatAndShareAPoint() {
         app.buttons["Chat"].tap()
         XCTAssertTrue(app.staticTexts["Lunch at one?"].waitForExistence(timeout: 20))
@@ -131,6 +165,57 @@ final class WalkthroughTests: XCTestCase {
         remove.tap()
     }
 
+    private func drawAndShareARoute() {
+        app.buttons["Routes"].tap()
+        let shared = app.buttons["Shared"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 20))
+        shared.tap()
+        let theirs = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning loop'")).firstMatch
+        XCTAssertTrue(theirs.waitForExistence(timeout: 20))
+        picture("routes")
+        theirs.tap()
+        let hide = app.buttons["Hide"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 20))
+        pause(4)
+        picture("shared-route")
+        hide.tap()
+
+        app.buttons["Routes"].tap()
+        app.buttons["Draw a route"].tap()
+        let next = app.buttons["Next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        pause(1)
+        let map = app.otherElements["map"].firstMatch
+        for (x, y) in [(0.25, 0.35), (0.45, 0.45), (0.6, 0.38)] {
+            map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            pause(1)
+        }
+        picture("drawing-a-route")
+        next.tap()
+        let name = app.textFields["Name, such as Morning loop"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap()
+        name.typeText("After lunch")
+        app.buttons["People and teams I choose"].tap()
+        let family = app.switches["Family"]
+        for _ in 0..<4 where !(family.exists && family.isHittable) { app.swipeUp() }
+        family.switches.firstMatch.exists ? family.switches.firstMatch.tap() : family.tap()
+        picture("share-a-route")
+        app.buttons["Save"].tap()
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shared with Family'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Export"].exists)
+        pause(4)
+        picture("saved-route")
+        XCTAssertFalse(app.buttons["Not saved on the server yet. Try again"].exists)
+        app.buttons["Delete"].firstMatch.tap()
+        let confirm = app.buttons["Delete for everyone"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        app.buttons["Show my position"].tap()
+        pause(3)
+    }
+
     private func chooseLayers() {
         app.buttons["Map layers"].tap()
         let slopes = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Slope angle'")).firstMatch
@@ -146,7 +231,7 @@ final class WalkthroughTests: XCTestCase {
         picture("french-map-with-slopes")
     }
 
-    private func showIn3D(as name: String) {
+    private func showIn3D(as name: String, tapping places: [(x: Double, y: Double)] = [(0.3, 0.45)]) {
         app.buttons["Show in 3D"].tap()
         let map = app.webViews["map-3d"]
         XCTAssertTrue(map.waitForExistence(timeout: 20))
@@ -154,8 +239,21 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(map.images["You"].waitForExistence(timeout: 40), "3D didn't start: \(app.debugDescription)")
         pause(12)
         picture(name + "-3d")
-        map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["point-details"].waitForExistence(timeout: 20))
+        let details = app.descendants(matching: .any)["point-details"]
+        var unanswered: [String] = []
+        for (x, y) in places {
+            if details.exists {
+                app.buttons["Close"].firstMatch.tap()
+                pause(1)
+            }
+            map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            if !details.waitForExistence(timeout: 20) {
+                unanswered.append("\(x), \(y)")
+                picture(name + "-3d-no-answer")
+            }
+        }
+        // The app's log, printed by the workflow, says how far each tap got
+        XCTAssertEqual(unanswered, [], "Taps on the 3D map without an answer")
         XCTAssertTrue(app.buttons["SOS"].firstMatch.isHittable)
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)).press(
             forDuration: 0.1, thenDragTo: map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
@@ -172,7 +270,7 @@ final class WalkthroughTests: XCTestCase {
         picture("milky-way-piste-map")
         goToItaly(with: "OpenTopoMap")
         picture("milky-way")
-        showIn3D(as: "milky-way")
+        showIn3D(as: "milky-way", tapping: [(0.3, 0.45), (0.7, 0.4), (0.5, 0.5), (0.2, 0.35), (0.8, 0.5), (0.45, 0.3)])
         lookUpAPoint(named: "milky-way-height-and-slope")
         app.buttons["Show my position"].tap()
         pause(3)
@@ -184,8 +282,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(choice.waitForExistence(timeout: 20))
         choice.tap()
         let italy = app.buttons["Milky Way (Via Lattea)"]
-        for _ in 0..<4 where !(italy.exists && italy.isHittable) { app.swipeUp() }
-        pause(1)  // a tap while the list still moves only stops it
+        // To the end of the list: after one swipe the row can sit at the very
+        // bottom of the screen, where a tap is lost
+        for _ in 0..<2 { app.swipeUp() }
+        pause(1)
         italy.tap()
         pause(8)
         XCTAssertFalse(italy.exists, "The layers didn't close")

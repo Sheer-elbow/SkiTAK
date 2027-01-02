@@ -61,20 +61,6 @@ def group_name_for_team(team_id: uuid.UUID | str) -> str:
     return f"{GROUP_PREFIX}{str(team_id)[:8]}"
 
 
-def session_group_names(session_id: uuid.UUID) -> list[str]:
-    """The groups that reach a session's teams."""
-    rows = db.session.execute(
-        text("""
-            SELECT DISTINCT COALESCE(st.id, t.id)
-            FROM skitak_teams t
-            LEFT JOIN skitak_saved_teams st ON st.id = t.saved_team_id
-            WHERE t.session_id = :session_id
-        """),
-        {"session_id": session_id},
-    ).scalars()
-    return [group_name_for_team(t) for t in rows]
-
-
 def desired_memberships() -> tuple[set[str], set[tuple[int, str, str]]]:
     """(every SkiTAK group name, every (user_id, group name, direction))."""
     accounts = db.session.execute(
@@ -268,6 +254,12 @@ def sync_visibility(app) -> None:
             raise
     if changed:
         logger.info(f"SkiTAK: updated who {len(changed)} account(s) can see")
+        from .routes import teams_changed  # it needs this module
+        try:
+            teams_changed(changed)
+        except Exception as e:
+            db.session.rollback()
+            logger.warning(f"SkiTAK: could not tell phones to ask for their routes: {e!r}")
 
 
 def try_sync_visibility(app) -> None:

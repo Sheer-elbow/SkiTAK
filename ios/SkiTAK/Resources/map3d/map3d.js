@@ -51,9 +51,15 @@ function start(style, center, zoom) {
       const away = Math.hypot(box.x + box.width / 2 - event.point.x, box.y + MARKER_DOT - event.point.y)
       if (canTap && away < distance) [nearest, distance] = [id, away]
     }
-    tell(nearest ? { kind: 'marker', id: nearest } : { kind: 'point', lat: event.lngLat.lat, lon: event.lngLat.lng })
+    if (nearest) return tell({ kind: 'marker', id: nearest })
+    const { x, y } = event.point
+    const [line] = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], { layers: ['lines'] })
+    tell({ kind: 'point', lat: event.lngLat.lat, lon: event.lngLat.lng, line: line?.properties.id ?? null })
   })
+  // If the last tile to answer is a missing one (404), MapLibre isn't loaded until it draws again
+  const redraw = setInterval(() => map.triggerRepaint(), 500)
   return new Promise((resolve) => map.once('load', () => {
+    clearInterval(redraw)
     // Credits start folded behind their (i), as on the flat map
     const credits = document.querySelector('.maplibregl-ctrl-attrib')
     credits.removeAttribute('open')
@@ -64,8 +70,11 @@ function start(style, center, zoom) {
   }))
 }
 
-function show(visible, wanted) {
-  for (const { id } of map.getStyle().layers) {
+/** lines is null if they haven't changed */
+function show(visible, wanted, lines) {
+  if (lines) map.getSource('lines').setData(lines)
+  for (const { id, source } of map.getStyle().layers) {
+    if (source === 'lines') continue
     // Shading would change the slope-angle colours
     const isVisible = id === 'relief' ? !visible.includes('slopes') : visible.includes(id)
     const value = isVisible ? 'visible' : 'none'

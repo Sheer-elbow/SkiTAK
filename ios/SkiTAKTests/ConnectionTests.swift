@@ -141,7 +141,8 @@ final class ConnectionTests: XCTestCase {
         usePort(18092)
         let group = GroupStore()
         let shared = ShareStore(directory: directory)
-        let model = AppModel(cot: client, group: group, shared: shared, defaults: defaults)
+        let routes = RouteStore(directory: directory)
+        let model = AppModel(cot: client, group: group, shared: shared, routes: routes, defaults: defaults)
         client.sendPosition(fix())
         client.connect()
         wait { group.people.count == 2 }
@@ -156,6 +157,16 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(shared.messages.last?.isConfirmed, false)
         wait { shared.messages.last?.isConfirmed == true }
         XCTAssertEqual(shared.messages.count, 2)
+
+        wait { routes.shown.map(\.name) == ["Morning loop"] && routes.teams.count == 1 }
+        var route = RouteDraft.new(name: "Mine", points: routes.shown[0].points).route
+        route.teams = ["skitak-1"]
+        model.saveRoute(route)
+        XCTAssertEqual(routes.route(route.id)?.isConfirmed, false)
+        wait { routes.route(route.id)?.isConfirmed == true }
+        model.deleteRoute(route.id)
+        wait { self.client.queuedEventCount == 0 }
+        XCTAssertEqual(routes.routes.map(\.name), ["Morning loop"])
     }
 
     func testRefusesAServerWithAStrangersCertificate() { assertRefuses(port: 18091) }

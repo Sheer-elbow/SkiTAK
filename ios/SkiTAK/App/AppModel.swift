@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     let cot: CoTClient
     let group: GroupStore
     let shared: ShareStore
+    let routes: RouteStore
 
     @Published private(set) var isSharing: Bool
     /// Saved, so that an SOS can still be seen and cancelled after a restart
@@ -34,12 +35,14 @@ final class AppModel: ObservableObject {
         cot: CoTClient = CoTClient(),
         group: GroupStore = GroupStore(),
         shared: ShareStore = ShareStore(),
+        routes: RouteStore = RouteStore(),
         defaults: UserDefaults = .standard
     ) {
         self.location = location
         self.cot = cot
         self.group = group
         self.shared = shared
+        self.routes = routes
         self.defaults = defaults
         isSharing = defaults.object(forKey: "skitak.sharing") as? Bool ?? true
         let saved = defaults.data(forKey: Self.sosKey)
@@ -61,9 +64,10 @@ final class AppModel: ObservableObject {
             self.sendSOS(at: fix)
         }
         cot.incomingCoT
-            .sink { [weak group, weak shared] xml in
+            .sink { [weak group, weak shared, weak routes] xml in
                 group?.receive(xml)
                 shared?.receive(xml)
+                routes?.receive(xml)
             }
             .store(in: &subscriptions)
         group.onSOS = { [weak cot, weak group] sos in
@@ -104,6 +108,11 @@ final class AppModel: ObservableObject {
 
         shared.onMissingPictures = { [weak cot] in cot?.catchUp(pictures: $0) }
 
+        routes.onAsk = { [weak cot] in cot?.ask($0) }
+        routes.onNew = { route in
+            NotificationManager.show(title: "\(route.by) shared a route", body: route.name, id: "routes")
+        }
+
         // Joining a server empties the queue. An SOS that hadn't gone still
         // has to, so send it to the new group with the next fix.
         cot.$configuration
@@ -113,6 +122,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.group.removeAll()
                 self.shared.removeAll()
+                self.routes.removeAll()
                 switch self.sos {
                 case .waitingForSignal: self.sos = .waitingForFix
                 case .sent: self.sos = .idle
@@ -211,6 +221,16 @@ final class AppModel: ObservableObject {
     func removePoint(_ item: ShareStore.Item) {
         shared.remove(item.id)
         cot.share(CoTBuilder.removePointEvent(id: item.id))
+    }
+
+    // MARK: - Routes
+
+    /// Also to try again with one that the server hasn't confirmed
+    func saveRoute(_ route: Route) { cot.share(routes.saveOwn(route)) }
+
+    func deleteRoute(_ id: String) {
+        routes.remove(id)
+        cot.share(CoTBuilder.deleteRouteEvent(id: id))
     }
 
     // MARK: - SOS

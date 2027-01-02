@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { Geofence, PlannedRoute } from '@/api'
+import type { Geofence } from '@/api'
+import type { Line } from '@/lib/routes'
 import type { Client, GeofenceAlert, SavedTeam, Session } from '@/types'
 
 type AuthStatus = 'checking' | 'authenticated' | 'anonymous'
@@ -19,9 +20,16 @@ interface AppState {
   savedTeams: SavedTeam[]
   setSavedTeams: (teams: SavedTeam[]) => void
 
-  // Planned route for the active session
-  plannedRoute: PlannedRoute | null
-  setPlannedRoute: (route: PlannedRoute | null) => void
+  // Routes on the map, by ID, and one being drawn, uploaded or changed
+  shownRoutes: string[]
+  showRoute: (id: string, isShown: boolean) => void
+  routeDraft: { id: string; name: string; points: Line; isDrawing: boolean } | null
+  setRouteDraft: (draft: AppState['routeDraft']) => void
+  // Without an index, adds a point. Without a place, removes one.
+  moveRoutePoint: (index: number | null, place: { lat: number; lon: number } | null) => void
+  // A line for the map to move to
+  lookingAt: Line | null
+  lookAt: (line: Line) => void
 
   // Geofences for the active session
   geofences: Geofence[]
@@ -88,8 +96,6 @@ export const useStore = create<AppState>((set) => ({
     set((state) => ({
       activeSession: session,
       clients: regroup(state.clients, { activeSession: session, savedTeams: state.savedTeams }),
-      // Route belongs to a session — drop it when the session changes
-      plannedRoute: session && session.id === state.activeSession?.id ? state.plannedRoute : null,
     })),
 
   savedTeams: [],
@@ -99,8 +105,20 @@ export const useStore = create<AppState>((set) => ({
       clients: regroup(state.clients, { activeSession: state.activeSession, savedTeams }),
     })),
 
-  plannedRoute: null,
-  setPlannedRoute: (route) => set({ plannedRoute: route }),
+  shownRoutes: [],
+  showRoute: (id, isShown) =>
+    set((state) => ({ shownRoutes: [...state.shownRoutes.filter((r) => r !== id), ...(isShown ? [id] : [])] })),
+  routeDraft: null,
+  setRouteDraft: (routeDraft) => set({ routeDraft }),
+  moveRoutePoint: (index, place) =>
+    set(({ routeDraft }) => {
+      if (!routeDraft) return {}
+      const points = [...routeDraft.points]
+      points.splice(index ?? points.length, 1, ...(place ? [[place.lat, place.lon]] : []))
+      return { routeDraft: { ...routeDraft, points } }
+    }),
+  lookingAt: null,
+  lookAt: (lookingAt) => set({ lookingAt }),
 
   geofences: [],
   setGeofences: (fences) => set({ geofences: fences }),

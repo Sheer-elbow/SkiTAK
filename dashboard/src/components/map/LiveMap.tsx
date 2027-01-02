@@ -6,6 +6,8 @@ import { TEAM_COLORS } from '@/types'
 import { escapeHtml } from '@/lib/html'
 import { sharedApi, type SharedItem } from '@/api/shared'
 import { useShared, useSharedChange } from '@/hooks/useShared'
+import { useRoutes } from '@/hooks/useRoutes'
+import { routeColor, type Line } from '@/lib/routes'
 import clsx from 'clsx'
 import {
   BASE_LAYERS,
@@ -37,6 +39,8 @@ export function LiveMap() {
   const [pickedLayer, setPickedLayer] = useState<BaseLayer>()
   const activeLayer = pickedLayer ?? localLayer
   const [overlays, setOverlays] = useState(DEFAULT_OVERLAYS)
+  const isInUK = localLayer === 'osm' // roughly; there are no slope colours there
+  const showsSlopes = overlays.slopes && !isInUK
   const [is3D, setIs3D] = useState(false)
   const is3DRef = useRef(is3D)
   is3DRef.current = is3D
@@ -45,9 +49,16 @@ export function LiveMap() {
   const clients = useStore((s) => s.clients)
   const selectedUid = useStore((s) => s.selectedUid)
   const selectClient = useStore((s) => s.selectClient)
-  const plannedRoute = useStore((s) => s.plannedRoute)
-  const routeRef = useRef(plannedRoute)
-  routeRef.current = plannedRoute
+  const { routes } = useRoutes().data ?? {}
+  const shownRoutes = useStore((s) => s.shownRoutes)
+  const routeDraft = useStore((s) => s.routeDraft)
+  const lookingAt = useStore((s) => s.lookingAt)
+  const lines = [
+    ...(routes ?? []).filter((r) => shownRoutes.includes(r.id) && r.id !== routeDraft?.id),
+    ...(routeDraft ? [routeDraft] : []),
+  ]
+  const linesRef = useRef(lines)
+  linesRef.current = lines
   const geofences = useStore((s) => s.geofences)
   const fencesRef = useRef(geofences)
   fencesRef.current = geofences
@@ -83,7 +94,7 @@ export function LiveMap() {
     // Sources can only be added once the style has loaded, so sync the
     // overlays whenever it loads or changes.
     const syncAll = () => {
-      syncRoute(map.current!, routeRef.current)
+      syncRoutes(map.current!, linesRef.current)
       syncFences(map.current!, fencesRef.current, drawingRef.current)
     }
     map.current.on('load', syncAll)
@@ -93,10 +104,11 @@ export function LiveMap() {
 
     // Click-to-draw: while drawing, clicks add polygon vertices
     map.current.on('click', (e) => {
-      const { drawingFence, addDrawingPoint, newPoint, setNewPoint } = useStore.getState()
+      const { drawingFence, addDrawingPoint, newPoint, setNewPoint, routeDraft, moveRoutePoint } = useStore.getState()
       const place = { lat: e.lngLat.lat, lon: e.lngLat.lng }
       if (drawingFence !== null) addDrawingPoint(place)
       else if (newPoint) setNewPoint(place)
+      else if (routeDraft?.isDrawing && e.originalEvent.target === e.target.getCanvas()) moveRoutePoint(null, place)
     })
 
     return () => {
@@ -105,17 +117,41 @@ export function LiveMap() {
     }
   }, [])
 
-  // ── Planned route overlay ────────────────────────────────────────────────
+  // ── Routes, and the points of one being drawn ────────────────────────────
   useEffect(() => {
-    if (map.current?.isStyleLoaded()) syncRoute(map.current, plannedRoute)
-  }, [plannedRoute])
+    if (map.current) syncRoutes(map.current, linesRef.current)
+  }, [routes, shownRoutes, routeDraft])
+
+  useEffect(() => {
+    const m = map.current
+    if (!m || !routeDraft?.isDrawing) return
+    const handles = routeDraft.points.map(([lat, lon], i) => {
+      const element = document.createElement('div')
+      element.className = 'w-4 h-4 rounded-full bg-white border-4 cursor-move shadow'
+      element.style.borderColor = i ? routeColor(routeDraft.id) : '#22c55e'
+      const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([lon, lat]).addTo(m)
+      handle.on('dragend', () => {
+        const { lat, lng } = handle.getLngLat()
+        useStore.getState().moveRoutePoint(i, { lat, lon: lng })
+      })
+      return handle
+    })
+    return () => handles.forEach((handle) => handle.remove())
+  }, [routeDraft])
+
+  useEffect(() => {
+    if (!map.current || !lookingAt?.length) return
+    const bounds = new maplibregl.LngLatBounds()
+    lookingAt.forEach(([lat, lon]) => bounds.extend([lon, lat]))
+    map.current.fitBounds(bounds, { padding: 60, maxZoom: 16 })
+  }, [lookingAt])
 
   // ── Geofence overlays + drawing preview ──────────────────────────────────
   useEffect(() => {
     if (map.current?.isStyleLoaded()) syncFences(map.current, geofences, drawingFence)
     const canvas = map.current?.getCanvas()
-    if (canvas) canvas.style.cursor = drawingFence !== null || newPoint ? 'crosshair' : ''
-  }, [geofences, drawingFence, newPoint])
+    if (canvas) canvas.style.cursor = drawingFence !== null || newPoint || routeDraft?.isDrawing ? 'crosshair' : ''
+  }, [geofences, drawingFence, newPoint, routeDraft?.isDrawing])
 
   // ── Switch base layer / overlays ─────────────────────────────────────────
   useEffect(() => {
@@ -123,11 +159,11 @@ export function LiveMap() {
     if (!m) return
     showBaseLayer(m, activeLayer)
     for (const id of Object.keys(OVERLAYS) as Overlay[]) {
-      setLayerVisible(m, overlayLayerId(id), overlays[id])
+      setLayerVisible(m, overlayLayerId(id), id === 'slopes' ? showsSlopes : overlays[id])
     }
     // Not with slope angles: shading would change their colours
-    setLayerVisible(m, RELIEF, is3D && !overlays.slopes)
-  }, [activeLayer, overlays, is3D])
+    setLayerVisible(m, RELIEF, is3D && !showsSlopes)
+  }, [activeLayer, overlays, showsSlopes, is3D])
 
   // ── 3D ground ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -139,7 +175,13 @@ export function LiveMap() {
     if (!is3D) return void tilt()
     // Once the heights are here; before that, the view would be from inside the mountain
     m.once('idle', tilt)
-    return () => void m.off('idle', tilt)
+    // If the last tile to answer is a missing one (404), MapLibre isn't idle until it draws again
+    const redraw = setInterval(() => m.triggerRepaint(), 500)
+    m.once('idle', () => clearInterval(redraw))
+    return () => {
+      clearInterval(redraw)
+      m.off('idle', tilt)
+    }
   }, [is3D])
 
   // ── Update client markers ────────────────────────────────────────────────
@@ -287,7 +329,12 @@ export function LiveMap() {
         >
           Layers {showLayers ? '▴' : '▾'}
         </button>
-        {overlays.slopes && (
+        {overlays.slopes && isInUK && (
+          <div className="bg-orange-400 text-black font-semibold rounded-lg px-2.5 py-1.5 text-xs">
+            No slope colours in the UK. The ground may still be steep.
+          </div>
+        )}
+        {showsSlopes && (
           <div className="flex flex-wrap gap-x-2 bg-surface-raised/90 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs border border-surface-border">
             {SLOPE_LEGEND.map(({ label, color }) => (
               <span key={label} className="flex items-center gap-1">
@@ -390,49 +437,37 @@ function updateMarkerElement(marker: maplibregl.Marker, color: string, selected:
   circle.style.border = selected ? '3px solid white' : '2px solid rgba(0,0,0,0.4)'
 }
 
-// Add / update / remove the planned-route line on the current style.
+// Draw routes on the current style, with a dot where each starts.
 // Safe to call repeatedly (idempotent per style).
-function syncRoute(
-  m: maplibregl.Map,
-  route: { points: Array<{ lat: number; lon: number }> } | null,
-) {
-  const SOURCE = 'skitak-planned-route'
+function syncRoutes(m: maplibregl.Map, routes: Array<{ id: string; points: Line }>) {
+  const SOURCE = 'skitak-routes'
+  const data: GeoJSON.FeatureCollection = {
+    type: 'FeatureCollection',
+    features: routes.filter((r) => r.points.length > 1).flatMap(({ id, points }) => {
+      const coordinates = points.map(([lat, lon]) => [lon, lat])
+      const properties = { color: routeColor(id) }
+      return [
+        { type: 'Feature', properties, geometry: { type: 'LineString', coordinates } },
+        { type: 'Feature', properties, geometry: { type: 'Point', coordinates: coordinates[0] } },
+      ] as GeoJSON.Feature[]
+    }),
+  }
   try {
     const existing = m.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined
-    if (!route || route.points.length < 2) {
-      if (m.getLayer(SOURCE)) m.removeLayer(SOURCE)
-      if (existing) m.removeSource(SOURCE)
-      return
-    }
-    const data: GeoJSON.Feature = {
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'LineString',
-        coordinates: route.points.map((p) => [p.lon, p.lat]),
-      },
-    }
-    if (existing) {
-      existing.setData(data)
-    } else {
-      m.addSource(SOURCE, { type: 'geojson', data })
-    }
-    if (!m.getLayer(SOURCE)) {
-      m.addLayer({
-        id: SOURCE,
-        type: 'line',
-        source: SOURCE,
-        paint: {
-          'line-color': '#22c55e',
-          'line-width': 4,
-          'line-opacity': 0.8,
-          'line-dasharray': [2, 1.5],
-        },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      })
-    }
+    if (existing) return void existing.setData(data)
+    m.addSource(SOURCE, { type: 'geojson', data })
+    const line = { type: 'line', source: SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' } } as const
+    m.addLayer({ ...line, id: `${SOURCE}-edge`, paint: { 'line-color': '#fff', 'line-width': 8 } })
+    m.addLayer({ ...line, id: SOURCE, paint: { 'line-color': ['get', 'color'], 'line-width': 4 } })
+    m.addLayer({
+      id: `${SOURCE}-start`,
+      type: 'circle',
+      source: SOURCE,
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 6, 'circle-color': '#22c55e', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' },
+    })
   } catch {
-    // styledata can fire mid-style-swap; the next event re-syncs
+    // The style hasn't loaded yet; its event syncs again
   }
 }
 

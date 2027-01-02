@@ -8,7 +8,7 @@ and are token-gated instead.
 """
 from __future__ import annotations
 
-from flask import Blueprint, Response, current_app, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from flask_security import current_user
 from opentakserver.extensions import db
 
@@ -23,15 +23,6 @@ from .geofence import (
     recent_events,
 )
 from .groups import revoke_session_devices
-from .routes import (
-    GpxError,
-    broadcast_route_to_teams,
-    delete_route,
-    get_route,
-    parse_gpx,
-    route_cot_xml,
-    store_route,
-)
 from .sessions import (
     create_session,
     create_team,
@@ -44,7 +35,6 @@ from .sessions import (
 )
 from .teams import copy_team_to_session, missing_saved_teams
 from .tracks import export_gpx, get_session_track, get_session_tracks
-from .visibility import session_group_names
 
 bp = Blueprint("skitak", __name__, url_prefix="/api/skitak")
 
@@ -264,81 +254,6 @@ def geofence_events_endpoint(session_id: str):
     if not sid:
         return jsonify({"error": "Session not found"}), 404
     return jsonify({"events": [serialise(e) for e in recent_events(db.session, sid)]})
-
-
-# ── Planned route ─────────────────────────────────────────────────────────
-
-@bp.post("/sessions/<session_id>/route")
-@admin_required
-def upload_route(session_id: str):
-    """
-    Upload a planned route as GPX (multipart field `gpx` or the raw request
-    body). Stored for the dashboard and broadcast to the session's team
-    devices as a TAK route CoT.
-    """
-    sid = parse_uuid(session_id)
-    if not sid:
-        return jsonify({"error": "Session not found"}), 404
-
-    if "gpx" in request.files:
-        data = request.files["gpx"].read()
-    else:
-        data = request.get_data()
-    if not data:
-        return jsonify({"error": "No GPX data supplied"}), 400
-
-    try:
-        name, points = parse_gpx(data)
-    except GpxError as e:
-        return jsonify({"error": str(e)}), 400
-
-    route_id = store_route(
-        db.session, sid, name, points,
-        uploaded_by=getattr(current_user, "username", None),
-    )
-
-    # Broadcast to connected team devices (best-effort — the stored route
-    # still reaches devices enrolling later via the dashboard/map).
-    broadcast_count = 0
-    try:
-        broadcast_count = broadcast_route_to_teams(
-            rabbit_host=current_app.config.get("OTS_RABBITMQ_SERVER_ADDRESS", "127.0.0.1"),
-            rabbit_user=current_app.config.get("OTS_RABBITMQ_USERNAME", "guest"),
-            rabbit_password=current_app.config.get("OTS_RABBITMQ_PASSWORD", "guest"),
-            group_names=session_group_names(sid),
-            cot_xml=route_cot_xml(name, points, route_uid=f"skitak-route-{route_id}"),
-        )
-    except Exception as e:
-        current_app.logger.error(f"SkiTAK: route broadcast failed: {e}")
-
-    return jsonify({
-        "route_id": route_id,
-        "name": name,
-        "point_count": len(points),
-        "broadcast_teams": broadcast_count,
-    }), 201
-
-
-@bp.get("/sessions/<session_id>/route")
-@admin_required
-def get_route_endpoint(session_id: str):
-    sid = parse_uuid(session_id)
-    if not sid:
-        return jsonify({"error": "Session not found"}), 404
-    route = get_route(db.session, sid)
-    if route is None:
-        return jsonify({"route": None})
-    return jsonify({"route": serialise(route)})
-
-
-@bp.delete("/sessions/<session_id>/route")
-@admin_required
-def delete_route_endpoint(session_id: str):
-    sid = parse_uuid(session_id)
-    if not sid:
-        return jsonify({"error": "Session not found"}), 404
-    deleted = delete_route(db.session, sid)
-    return jsonify({"status": "deleted" if deleted else "no route"})
 
 
 # ── Tracks ────────────────────────────────────────────────────────────────

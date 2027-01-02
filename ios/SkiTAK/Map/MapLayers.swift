@@ -158,7 +158,8 @@ enum MapLayers {
                 "paint": ["raster-opacity": layer.opacity],
             ])
         }
-        return ["version": 8, "sources": sources, "layers": layers]
+        sources[MapLine.source] = ["type": "geojson", "data": MapLine.features([])]
+        return ["version": 8, "sources": sources, "layers": layers + MapLine.layers]
     }
 
     // Free, keyless layers from IGN, France's mapping agency

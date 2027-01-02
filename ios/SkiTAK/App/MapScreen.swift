@@ -8,6 +8,7 @@ struct MapScreen: View {
     @EnvironmentObject var cotClient: CoTClient
     @EnvironmentObject var group: GroupStore
     @EnvironmentObject var shared: ShareStore
+    @EnvironmentObject var routes: RouteStore
     @EnvironmentObject var deepLinkHandler: DeepLinkHandler
 
     /// Empty until someone picks a map
@@ -26,10 +27,12 @@ struct MapScreen: View {
     /// A new number makes a new map, in the same place, which asks for every tile again
     @State private var mapNumber = 0
     @State private var hasFoundSelf = false
-    @State private var isShowingChat = false
-    @State private var isShowingLayers = false
-    @State private var isShowingStatus = false
-    @State private var isShowingConditions = false
+    @State private var sheet: Sheet?
+
+    private enum Sheet: Identifiable {
+        case chat, routes, layers, conditions, status
+        var id: Self { self }
+    }
 
     var body: some View {
         ZStack {
@@ -41,6 +44,8 @@ struct MapScreen: View {
                     people: Array(group.people.values),
                     alerts: Array(group.alerts.values),
                     points: shared.points.map { ($0, shared.picture($0.icon)) },
+                    lines: lines,
+                    draft: $routes.draft,
                     ownPosition: ownPosition,
                     camera: camera,
                     cameraMove: cameraMove,
@@ -69,9 +74,24 @@ struct MapScreen: View {
                 notices
                 Spacer()
                 OpenStreetMapCredit()  // always, as the map in the app shows wherever another can't load
-                if showsSlopes { SlopeLegend(canLoad: canLoadSlopes).task { await checkSlopes() } }
-                if let selection {
-                    SelectionCard(selection: selection) { self.selection = nil }
+                if showsSlopes {
+                    if isInUK {
+                        notice("No slope colours in the UK. The ground may still be steep.", on: .orange)
+                    } else {
+                        SlopeLegend(canLoad: canLoadSlopes).task { await checkSlopes() }
+                    }
+                }
+                if isDrawing {
+                    DrawPanel { sheet = .routes }
+                } else if let selection {
+                    SelectionCard(
+                        selection: selection, onShow: show,
+                        onEdit: { route in
+                            routes.draft = RouteDraft(route: route)
+                            sheet = .routes
+                        },
+                        onClose: { self.selection = nil }
+                    )
                 }
                 SOSPanel()
                 mapButtons
@@ -81,8 +101,22 @@ struct MapScreen: View {
         }
         .onAppear(perform: findSelf)
         .onChange(of: locationManager.location) { findSelf() }
-        .sheet(isPresented: $isShowingChat) { ChatView() }
-        .sheet(isPresented: $isShowingLayers) {
+        .onChange(of: routes.hasOpenedFile, initial: true) { _, hasOpened in
+            guard hasOpened else { return }
+            routes.hasOpenedFile = false
+            sheet = .routes
+        }
+        .sheet(item: $sheet, content: content)
+    }
+
+    @ViewBuilder
+    private func content(of sheet: Sheet) -> some View {
+        switch sheet {
+        case .chat: ChatView()
+        case .routes: RoutesView(onShow: show)
+        case .conditions: ConditionsSheet()
+        case .status: StatusView()
+        case .layers:
             LayersSheet(
                 base: Binding(get: { base }, set: { pickedBase = $0 }),
                 slopes: $showsSlopes, routes: $showsRoutes, pistes: $showsPistes
@@ -91,22 +125,38 @@ struct MapScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $isShowingConditions) { ConditionsSheet() }
-        .sheet(isPresented: $isShowingStatus) {
-            StatusView()
-        }
     }
 
     // MARK: - State
 
     private var base: String { pickedBase.isEmpty ? localBase : pickedBase }
 
+    /// Roughly: where OpenStreetMap is the default
+    private var isInUK: Bool { localBase == MapLayers.osm.id }
+
     private var overlays: Set<String> {
         var shown: Set<String> = []
-        if showsSlopes { shown.formUnion([MapLayers.slopes.id, MapLayers.italianSlopes.id]) }
+        // Without them, 3D in the UK keeps its hill shading
+        if showsSlopes, !isInUK { shown.formUnion([MapLayers.slopes.id, MapLayers.italianSlopes.id]) }
         if showsRoutes { shown.insert(MapLayers.routes.id) }
         if showsPistes { shown.insert(MapLayers.pistes.id) }
         return shown
+    }
+
+    private var isDrawing: Bool { routes.draft?.isDrawing == true }
+
+    private var lines: [MapLine] {
+        let drawn = isDrawing ? [routes.draft?.route].compactMap { $0 } : []
+        return (routes.shown.filter { $0.id != drawn.first?.id } + drawn).map { route in
+            MapLine(id: route.id, points: route.points, isSelected: !isDrawing && selection == .route(route.id))
+        }
+    }
+
+    private func show(_ route: Route) {
+        sheet = nil
+        routes.show(route.id, true)
+        selection = .route(route.id)
+        cameraMove = CameraMove(points: route.points.map(\.coordinate))
     }
 
     private var ownPosition: CLLocationCoordinate2D? { locationManager.location?.coordinate }
@@ -147,7 +197,7 @@ struct MapScreen: View {
     // MARK: - Pieces
 
     private var statusButton: some View {
-        Button { isShowingStatus = true } label: {
+        Button { sheet = .status } label: {
             HStack(spacing: 8) {
                 Circle().fill(cotClient.connectionState.colour).frame(width: 10, height: 10)
                 Text(cotClient.connectionState.label(isSharing: model.isSharing))
@@ -167,7 +217,7 @@ struct MapScreen: View {
     /// Along the bottom, within reach of the thumb that holds the phone
     private var mapButtons: some View {
         HStack(spacing: 0) {
-            mapButton("bubble.left.and.bubble.right", "Chat", "Chat") { isShowingChat = true }
+            mapButton("bubble.left.and.bubble.right", "Chat", "Chat") { sheet = .chat }
                 .overlay(alignment: .top) {
                     if shared.unreadCount > 0 {
                         Text("\(shared.unreadCount)")
@@ -185,12 +235,15 @@ struct MapScreen: View {
                 if let ownPosition { cameraMove = CameraMove(points: [ownPosition]) }
             }
             mapButton("person.2", "Group", "Show everyone", action: showEveryone)
-            mapButton("square.3.layers.3d", "Layers", "Map layers") { isShowingLayers = true }
+            mapButton("point.topleft.down.to.point.bottomright.curvepath", "Routes", "Routes") { sheet = .routes }
+                .disabled(isDrawing)
+                .opacity(isDrawing ? 0.4 : 1)
+            mapButton("square.3.layers.3d", "Layers", "Map layers") { sheet = .layers }
             mapButton(is3D ? "map" : "mountain.2", is3D ? "2D" : "3D", is3D ? "Show flat map" : "Show in 3D") {
                 is3D.toggle()
                 has3DFailed = false
             }
-            mapButton("cloud.snow", "Weather", "Weather and avalanche") { isShowingConditions = true }
+            mapButton("cloud.snow", "Weather", "Weather and avalanche") { sheet = .conditions }
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
