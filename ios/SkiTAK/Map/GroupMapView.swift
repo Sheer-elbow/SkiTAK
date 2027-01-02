@@ -75,6 +75,11 @@ struct GroupMapView: UIViewRepresentable {
         for case let recogniser as UITapGestureRecognizer in map.gestureRecognizers ?? []
         where recogniser.numberOfTapsRequired > 1 {
             tap.require(toFail: recogniser)
+            context.coordinator.doubleTaps.append(recogniser)
+        }
+        // Zooms by tapping, then pressing and sliding
+        context.coordinator.doubleTaps += (map.gestureRecognizers ?? []).filter {
+            (($0 as? UILongPressGestureRecognizer)?.numberOfTapsRequired ?? 0) > 0
         }
         tap.delegate = context.coordinator
         map.addGestureRecognizer(tap)
@@ -135,6 +140,8 @@ struct GroupMapView: UIViewRepresentable {
         private var view: GroupMapView
         private var annotations: [String: MarkerAnnotation] = [:]
         private var shownLines: [MapLine] = []
+        /// The map's own ways to zoom that begin with a tap
+        var doubleTaps: [UIGestureRecognizer] = []
 
         init(_ view: GroupMapView) {
             self.view = view
@@ -142,6 +149,10 @@ struct GroupMapView: UIViewRepresentable {
 
         func update(_ map: MLNMapView, to view: GroupMapView) {
             self.view = view
+            // While drawing, two quick taps are two points. Pinching still zooms.
+            for recogniser in doubleTaps where recogniser.isEnabled == view.isDrawing {
+                recogniser.isEnabled = !view.isDrawing
+            }
             if let style = map.style {
                 showLayers(in: style)
                 if view.lines != shownLines { showLines(in: style) }
